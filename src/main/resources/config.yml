@@ -1,0 +1,22 @@
+# Example arenas config.
+# For now arenas are loaded from here.
+
+arenas:
+  example:
+    name: "Example Arena"
+    world: "world"
+    region: "rhythm_example"
+    floor:
+      y: 100
+      min:
+        x: -10
+        z: -10
+      max:
+        x: 10
+        z: 10
+    spawn:
+      x: 0.5
+      y: 100.0
+      z: 0.5
+      yaw: 0.0
+      pitch: 0.0

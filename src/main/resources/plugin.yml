@@ -1,0 +1,31 @@
+name: RhythMine
+main: com.rhythmine.RhythMinePlugin
+version: ${project.version}
+api-version: '1.21'
+authors: [bernardo]
+description: Rhythm game plugin base (arenas + selector).
+
+depend: [WorldGuard]
+softdepend: [WorldEdit, FastAsyncWorldEdit]
+
+commands:
+  arenas:
+    description: Opens the arenas selector.
+    usage: /arenas
+    permission: rhythmine.arenas
+  arena:
+    description: Admin arena management.
+    usage: /arena <create|setspawn|join|leave|reset|start|stop>
+    permission: rhythmine.admin
+  top:
+    description: Shows top scores for a song.
+    usage: /top <songId>
+    permission: rhythmine.arenas
+
+permissions:
+  rhythmine.arenas:
+    description: Allows using /arenas.
+    default: true
+  rhythmine.admin:
+    description: Admin permissions for RhythMine.
+    default: op

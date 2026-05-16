@@ -1,0 +1,258 @@
+package com.rhythmine.commands;
+
+import com.rhythmine.RhythMinePlugin;
+import com.rhythmine.arenas.Arena;
+import com.rhythmine.arenas.ArenaManager;
+import com.rhythmine.arenas.runtime.ArenaRuntimeService;
+import com.rhythmine.arenas.snapshot.ArenaSnapshotService;
+import com.rhythmine.inventory.PlayerInventoryStore;
+import com.rhythmine.worldedit.WorldEditFacade;
+import com.rhythmine.worldguard.WorldGuardFacade;
+import org.bukkit.Material;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+
+import java.util.List;
+
+public final class ArenaAdminCommand implements CommandExecutor {
+    private final RhythMinePlugin plugin;
+    private final ArenaManager arenas;
+    private final WorldEditFacade worldEdit;
+    private final WorldGuardFacade worldGuard;
+    private final ArenaSnapshotService snapshots;
+    private final PlayerInventoryStore inventoryStore;
+    private final ArenaRuntimeService runtime;
+
+    public ArenaAdminCommand(
+            RhythMinePlugin plugin,
+            ArenaManager arenas,
+            WorldEditFacade worldEdit,
+            WorldGuardFacade worldGuard,
+            ArenaSnapshotService snapshots,
+            PlayerInventoryStore inventoryStore,
+            ArenaRuntimeService runtime
+    ) {
+        this.plugin = plugin;
+        this.arenas = arenas;
+        this.worldEdit = worldEdit;
+        this.worldGuard = worldGuard;
+        this.snapshots = snapshots;
+        this.inventoryStore = inventoryStore;
+        this.runtime = runtime;
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (!(sender instanceof Player p)) {
+            sender.sendMessage("Only players can use this command.");
+            return true;
+        }
+
+        if (args.length == 0) {
+            p.sendMessage("Usage: /arena <create|setspawn|join|leave|reset>");
+            return true;
+        }
+
+        return switch (args[0].toLowerCase()) {
+            case "create" -> handleCreate(p, args);
+            case "setspawn" -> handleSetSpawn(p, args);
+            case "join" -> handleJoin(p, args);
+            case "leave" -> handleLeave(p);
+            case "reset" -> handleReset(p, args);
+            case "start" -> handleStart(p, args);
+            case "stop" -> handleStop(p, args);
+            default -> {
+                p.sendMessage("Unknown subcommand.");
+                yield true;
+            }
+        };
+    }
+
+    private boolean handleStart(Player p, String[] args) {
+        if (args.length < 3) {
+            p.sendMessage("Usage: /arena start <arenaId> <songId>");
+            p.sendMessage("MIDI path: plugins/RhythMine/songs/<songId>.mid");
+            return true;
+        }
+        String arenaId = args[1].toLowerCase();
+        String songId = args[2];
+
+        boolean ok = runtime.start(arenaId, songId);
+        if (!ok) {
+            p.sendMessage("Failed to start. Check arenaId, songId, and that the MIDI exists.");
+            return true;
+        }
+        p.sendMessage("Started '" + songId + "' on arena '" + arenaId + "'.");
+        return true;
+    }
+
+    private boolean handleStop(Player p, String[] args) {
+        if (args.length < 2) {
+            p.sendMessage("Usage: /arena stop <arenaId>");
+            return true;
+        }
+        String arenaId = args[1].toLowerCase();
+        boolean ok = runtime.stop(arenaId, true);
+        p.sendMessage(ok ? "Stopped and reset arena: " + arenaId : "Arena not running: " + arenaId);
+        return true;
+    }
+
+    private boolean handleCreate(Player p, String[] args) {
+        if (args.length < 2) {
+            p.sendMessage("Usage: /arena create <id> [displayName...]");
+            return true;
+        }
+
+        var selOpt = worldEdit.getFlatSelection(p);
+        if (selOpt.isEmpty()) {
+            p.sendMessage("You must make a flat WorldEdit selection (minY == maxY).");
+            return true;
+        }
+
+        String id = args[1].toLowerCase();
+        String displayName = args.length >= 3 ? String.join(" ", List.of(args).subList(2, args.length)) : id;
+
+        var sel = selOpt.get();
+        String regionId = "rhythm_" + id;
+        boolean ok = worldGuard.upsertArenaRegion(sel.world(), regionId, sel.minX(), sel.minZ(), sel.maxX(), sel.maxZ());
+        if (!ok) {
+            p.sendMessage("Failed to create WorldGuard region (is WorldGuard configured for this world?).");
+            return true;
+        }
+
+        // Persist to config.
+        ConfigurationSection arenasSec = plugin.getConfig().getConfigurationSection("arenas");
+        if (arenasSec == null) arenasSec = plugin.getConfig().createSection("arenas");
+
+        ConfigurationSection a = arenasSec.createSection(id);
+        a.set("name", displayName);
+        a.set("world", sel.world().getName());
+        a.set("region", regionId);
+        a.set("floor.y", sel.y());
+        a.set("floor.min.x", sel.minX());
+        a.set("floor.min.z", sel.minZ());
+        a.set("floor.max.x", sel.maxX());
+        a.set("floor.max.z", sel.maxZ());
+        a.set("spawn.x", p.getLocation().getX());
+        a.set("spawn.y", p.getLocation().getY());
+        a.set("spawn.z", p.getLocation().getZ());
+        a.set("spawn.yaw", (double) p.getLocation().getYaw());
+        a.set("spawn.pitch", (double) p.getLocation().getPitch());
+
+        plugin.saveConfig();
+        arenas.load();
+
+        // Capture snapshot around the play-space. We'll keep it conservative for now.
+        // floorY is the plane; blocks will spawn above it, so snapshot [floorY .. floorY+60].
+        Arena arena = arenas.get(id).orElse(null);
+        if (arena != null) {
+            snapshots.capture(arena, arena.floorY(), arena.floorY() + 60);
+        }
+
+        p.sendMessage("Arena created: " + id + " (WG region: " + regionId + ")");
+        return true;
+    }
+
+    private boolean handleSetSpawn(Player p, String[] args) {
+        if (args.length < 2) {
+            p.sendMessage("Usage: /arena setspawn <id>");
+            return true;
+        }
+
+        String id = args[1].toLowerCase();
+        ConfigurationSection a = plugin.getConfig().getConfigurationSection("arenas." + id);
+        if (a == null) {
+            p.sendMessage("Arena not found in config: " + id);
+            return true;
+        }
+
+        a.set("spawn.x", p.getLocation().getX());
+        a.set("spawn.y", p.getLocation().getY());
+        a.set("spawn.z", p.getLocation().getZ());
+        a.set("spawn.yaw", (double) p.getLocation().getYaw());
+        a.set("spawn.pitch", (double) p.getLocation().getPitch());
+        plugin.saveConfig();
+        arenas.load();
+        p.sendMessage("Spawn updated for arena: " + id);
+        return true;
+    }
+
+    private boolean handleJoin(Player p, String[] args) {
+        if (args.length < 2) {
+            p.sendMessage("Usage: /arena join <id>");
+            return true;
+        }
+
+        String id = args[1].toLowerCase();
+        Arena arena = arenas.get(id).orElse(null);
+        if (arena == null) {
+            p.sendMessage("Arena not found: " + id);
+            return true;
+        }
+
+        // If there's a running song on this arena, start tracking score for this player.
+        runtime.ensurePlayerSession(p.getUniqueId(), arena.id());
+
+        if (!inventoryStore.hasSaved(p)) {
+            inventoryStore.save(p);
+        }
+
+        p.getInventory().clear();
+        p.getInventory().setArmorContents(null);
+
+        ItemStack pick = new ItemStack(Material.DIAMOND_PICKAXE);
+        ItemMeta meta = pick.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("Rhythm Pick");
+            pick.setItemMeta(meta);
+        }
+        p.getInventory().addItem(pick);
+        p.updateInventory();
+
+        p.teleport(arena.spawn());
+        p.sendMessage("Joined arena: " + arena.displayName());
+        return true;
+    }
+
+    private boolean handleLeave(Player p) {
+        if (!inventoryStore.hasSaved(p)) {
+            p.sendMessage("No saved inventory.");
+            return true;
+        }
+
+        // Leaving manually also surrenders (submits score).
+        runtime.surrender(p.getUniqueId());
+
+        inventoryStore.restore(p);
+        p.sendMessage("Inventory restored.");
+        return true;
+    }
+
+    private boolean handleReset(Player p, String[] args) {
+        if (args.length < 2) {
+            p.sendMessage("Usage: /arena reset <id>");
+            return true;
+        }
+
+        String id = args[1].toLowerCase();
+        Arena arena = arenas.get(id).orElse(null);
+        if (arena == null) {
+            p.sendMessage("Arena not found: " + id);
+            return true;
+        }
+
+        boolean ok = snapshots.restore(arena, arena.floorY(), arena.floorY() + 60);
+        if (!ok) {
+            p.sendMessage("No snapshot for arena (create it first or re-create arena).");
+            return true;
+        }
+
+        p.sendMessage("Arena reset: " + id);
+        return true;
+    }
+}
