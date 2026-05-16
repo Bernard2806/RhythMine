@@ -3,6 +3,7 @@ package com.rhythmine.listeners;
 import com.rhythmine.arenas.Arena;
 import com.rhythmine.arenas.ArenaManager;
 import com.rhythmine.arenas.runtime.ArenaRuntimeService;
+import com.rhythmine.i18n.Messages;
 import com.rhythmine.inventory.PlayerInventoryStore;
 import com.rhythmine.score.ScoreService;
 import org.bukkit.Bukkit;
@@ -21,12 +22,14 @@ public final class RhythmGameplayListener implements Listener {
     private final ArenaRuntimeService runtime;
     private final PlayerInventoryStore inv;
     private final ScoreService scores;
+    private final Messages messages;
 
-    public RhythmGameplayListener(ArenaManager arenas, ArenaRuntimeService runtime, PlayerInventoryStore inv, ScoreService scores) {
+    public RhythmGameplayListener(ArenaManager arenas, ArenaRuntimeService runtime, PlayerInventoryStore inv, ScoreService scores, Messages messages) {
         this.arenas = arenas;
         this.runtime = runtime;
         this.inv = inv;
         this.scores = scores;
+        this.messages = messages;
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -46,7 +49,7 @@ public final class RhythmGameplayListener implements Listener {
             // Surrender.
             runtime.surrender(p.getUniqueId());
             if (inv.hasSaved(p)) inv.restore(p);
-            p.sendMessage("You left the arena region. Surrendered.");
+            p.sendMessage(messages.raw("gameplay.surrendered_region"));
             p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1.0f, 0.8f);
         }
     }
@@ -67,6 +70,8 @@ public final class RhythmGameplayListener implements Listener {
         if (!runtime.isBreakable(a.id(), e.getBlock())) {
             e.setCancelled(true);
             p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.6f, 0.6f);
+            // Optional feedback
+            // p.sendMessage(messages.raw("gameplay.break_denied"));
             return;
         }
 

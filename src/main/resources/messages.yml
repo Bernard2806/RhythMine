@@ -1,0 +1,36 @@
+# Copy this file to translate plugin messages.
+# Color codes: use & (example: &aHello)
+
+prefix: "&7[&bRhythMine&7] &r"
+
+errors:
+  players_only: "{prefix}&cOnly players can use this command."
+  worldguard_required: "{prefix}&cWorldGuard is required. Disabling plugin."
+  worldedit_required: "{prefix}&cWorldEdit or FAWE is required. Disabling plugin."
+  unknown_subcommand: "{prefix}&cUnknown subcommand."
+  no_saved_inventory: "{prefix}&cNo saved inventory."
+  arena_not_found: "{prefix}&cArena not found: &f{arena}"
+  selection_required: "{prefix}&cYou must make a flat WorldEdit selection (minY == maxY)."
+  wg_region_failed: "{prefix}&cFailed to create WorldGuard region (is WorldGuard configured for this world?)."
+  start_failed: "{prefix}&cFailed to start. Check arenaId, songId, and that the MIDI exists."
+  snapshot_missing: "{prefix}&cNo snapshot for arena (create it first or re-create arena)."
+
+arena:
+  created: "{prefix}&aArena created: &f{arena} &7(WG region: &f{region}&7)"
+  spawn_updated: "{prefix}&aSpawn updated for arena: &f{arena}"
+  joined: "{prefix}&aJoined arena: &f{name}"
+  inventory_restored: "{prefix}&aInventory restored."
+  reset: "{prefix}&aArena reset: &f{arena}"
+  started: "{prefix}&aStarted &f{song}&a on arena &f{arena}&a."
+  stopped: "{prefix}&aStopped and reset arena: &f{arena}"
+  not_running: "{prefix}&eArena not running: &f{arena}"
+
+gameplay:
+  surrendered_region: "{prefix}&eYou left the arena region. Surrendered."
+  break_denied: "{prefix}&cYou can only break rhythm blocks."
+
+top:
+  usage: "{prefix}&cUsage: /top <songId>"
+  none: "{prefix}&eNo scores for song: &f{song}"
+  header: "{prefix}&bTop for &f{song}&b:"
+  line: "&7#{pos} &f{name} &7- &a{score}"

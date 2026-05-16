@@ -8,6 +8,7 @@ import com.rhythmine.commands.ArenaAdminCommand;
 import com.rhythmine.commands.ArenasCommand;
 import com.rhythmine.commands.TopCommand;
 import com.rhythmine.inventory.PlayerInventoryStore;
+import com.rhythmine.i18n.Messages;
 import com.rhythmine.listeners.PlayerSafetyListener;
 import com.rhythmine.listeners.RhythmGameplayListener;
 import com.rhythmine.score.ScoreService;
@@ -24,20 +25,24 @@ public final class RhythMinePlugin extends JavaPlugin {
     private PlayerInventoryStore inventoryStore;
     private ArenaRuntimeService runtimeService;
     private ScoreService scoreService;
+    private Messages messages;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
 
+        messages = new Messages(this);
+        messages.load();
+
         if (!isPluginPresent("WorldGuard")) {
-            getLogger().severe("WorldGuard is required. Disabling plugin.");
+            getLogger().severe(stripColors(messages.raw("errors.worldguard_required")));
             Bukkit.getPluginManager().disablePlugin(this);
             return;
         }
 
         // For this plugin we require a WorldEdit implementation (WorldEdit or FAWE).
         if (!isPluginPresent("WorldEdit") && !isPluginPresent("FastAsyncWorldEdit")) {
-            getLogger().severe("WorldEdit or FAWE is required. Disabling plugin.");
+            getLogger().severe(stripColors(messages.raw("errors.worldedit_required")));
             Bukkit.getPluginManager().disablePlugin(this);
             return;
         }
@@ -61,14 +66,14 @@ public final class RhythMinePlugin extends JavaPlugin {
         }
 
         var menu = new ArenaSelectorMenu(this, arenaManager);
-        var arenasCmd = new ArenasCommand(menu);
+        var arenasCmd = new ArenasCommand(menu, messages);
         var cmd = getCommand("arenas");
         if (cmd != null) {
             cmd.setExecutor(arenasCmd);
         }
 
         // Listeners
-        Bukkit.getPluginManager().registerEvents(new RhythmGameplayListener(arenaManager, runtimeService, inventoryStore, scoreService), this);
+        Bukkit.getPluginManager().registerEvents(new RhythmGameplayListener(arenaManager, runtimeService, inventoryStore, scoreService, messages), this);
         Bukkit.getPluginManager().registerEvents(new PlayerSafetyListener(inventoryStore), this);
 
         var arenaAdminCmd = new ArenaAdminCommand(
@@ -87,7 +92,7 @@ public final class RhythMinePlugin extends JavaPlugin {
 
         var topCmd = getCommand("top");
         if (topCmd != null) {
-            topCmd.setExecutor(new TopCommand(scoreService));
+            topCmd.setExecutor(new TopCommand(scoreService, messages));
         }
     }
 
@@ -102,6 +107,14 @@ public final class RhythMinePlugin extends JavaPlugin {
         if (arenaManager != null) {
             arenaManager.save();
         }
+    }
+
+    public Messages messages() {
+        return messages;
+    }
+
+    private static String stripColors(String s) {
+        return org.bukkit.ChatColor.stripColor(s);
     }
 
     public ArenaManager arenas() {

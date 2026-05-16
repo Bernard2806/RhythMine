@@ -20,3 +20,12 @@ arenas:
       z: 0.5
       yaw: 0.0
       pitch: 0.0
+
+# Rhythm settings
+rhythm:
+  # Blocks that can be spawned by the rhythm engine.
+  # The lane is mapped deterministically to this list (lane % size).
+  blocks:
+    - AMETHYST_BLOCK
+    - SEA_LANTERN
+    - GOLD_BLOCK

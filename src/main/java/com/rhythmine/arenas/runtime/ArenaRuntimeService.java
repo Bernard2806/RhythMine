@@ -18,6 +18,7 @@ import org.bukkit.scheduler.BukkitTask;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -33,6 +34,7 @@ public final class ArenaRuntimeService {
     private final MidiLoader midiLoader;
     private final WorldGuardQuery wgQuery;
     private final ScoreService scores;
+    private final List<Material> spawnPalette;
 
     private final Map<String, RunningArena> runningByArenaId = new HashMap<>();
     private final Map<String, Set<Long>> breakableBlocksByArenaId = new HashMap<>();
@@ -45,6 +47,8 @@ public final class ArenaRuntimeService {
         this.midiLoader = new MidiLoader(plugin.getDataFolder().toPath().resolve("songs"));
         this.wgQuery = new WorldGuardQuery();
         this.scores = scores;
+
+        this.spawnPalette = readPalette(plugin);
     }
 
     public Optional<RunningArena> running(String arenaId) {
@@ -134,8 +138,27 @@ public final class ArenaRuntimeService {
         Block b = world.getBlockAt(x, y, z);
         if (!b.getType().isAir()) return;
 
-        b.setType(Material.AMETHYST_BLOCK, false);
+        Material m = spawnPalette.isEmpty() ? Material.AMETHYST_BLOCK : spawnPalette.get(Math.floorMod(ev.lane(), spawnPalette.size()));
+        b.setType(m, false);
         markBreakable(arenaId, b);
+    }
+
+    private static List<Material> readPalette(RhythMinePlugin plugin) {
+        List<String> names = plugin.getConfig().getStringList("rhythm.blocks");
+        if (names == null || names.isEmpty()) {
+            return List.of(Material.AMETHYST_BLOCK);
+        }
+        java.util.ArrayList<Material> out = new java.util.ArrayList<>();
+        for (String n : names) {
+            if (n == null) continue;
+            Material m = Material.matchMaterial(n);
+            if (m == null || m.isAir()) {
+                plugin.getLogger().warning("Unknown/invalid rhythm block material in config: " + n);
+                continue;
+            }
+            out.add(m);
+        }
+        return List.copyOf(out);
     }
 
     private void markBreakable(String arenaId, Block b) {

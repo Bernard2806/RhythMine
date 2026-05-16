@@ -5,6 +5,7 @@ import com.rhythmine.arenas.Arena;
 import com.rhythmine.arenas.ArenaManager;
 import com.rhythmine.arenas.runtime.ArenaRuntimeService;
 import com.rhythmine.arenas.snapshot.ArenaSnapshotService;
+import com.rhythmine.i18n.Messages;
 import com.rhythmine.inventory.PlayerInventoryStore;
 import com.rhythmine.worldedit.WorldEditFacade;
 import com.rhythmine.worldguard.WorldGuardFacade;
@@ -27,6 +28,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
     private final ArenaSnapshotService snapshots;
     private final PlayerInventoryStore inventoryStore;
     private final ArenaRuntimeService runtime;
+    private final Messages messages;
 
     public ArenaAdminCommand(
             RhythMinePlugin plugin,
@@ -44,12 +46,13 @@ public final class ArenaAdminCommand implements CommandExecutor {
         this.snapshots = snapshots;
         this.inventoryStore = inventoryStore;
         this.runtime = runtime;
+        this.messages = plugin.messages();
     }
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player p)) {
-            sender.sendMessage("Only players can use this command.");
+            sender.sendMessage(messages.raw("errors.players_only"));
             return true;
         }
 
@@ -67,7 +70,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
             case "start" -> handleStart(p, args);
             case "stop" -> handleStop(p, args);
             default -> {
-                p.sendMessage("Unknown subcommand.");
+                p.sendMessage(messages.raw("errors.unknown_subcommand"));
                 yield true;
             }
         };
@@ -84,10 +87,10 @@ public final class ArenaAdminCommand implements CommandExecutor {
 
         boolean ok = runtime.start(arenaId, songId);
         if (!ok) {
-            p.sendMessage("Failed to start. Check arenaId, songId, and that the MIDI exists.");
+            p.sendMessage(messages.raw("errors.start_failed"));
             return true;
         }
-        p.sendMessage("Started '" + songId + "' on arena '" + arenaId + "'.");
+        p.sendMessage(messages.format("arena.started", java.util.Map.of("song", songId, "arena", arenaId)));
         return true;
     }
 
@@ -98,7 +101,9 @@ public final class ArenaAdminCommand implements CommandExecutor {
         }
         String arenaId = args[1].toLowerCase();
         boolean ok = runtime.stop(arenaId, true);
-        p.sendMessage(ok ? "Stopped and reset arena: " + arenaId : "Arena not running: " + arenaId);
+        p.sendMessage(ok
+                ? messages.format("arena.stopped", java.util.Map.of("arena", arenaId))
+                : messages.format("arena.not_running", java.util.Map.of("arena", arenaId)));
         return true;
     }
 
@@ -110,7 +115,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
 
         var selOpt = worldEdit.getFlatSelection(p);
         if (selOpt.isEmpty()) {
-            p.sendMessage("You must make a flat WorldEdit selection (minY == maxY).");
+            p.sendMessage(messages.raw("errors.selection_required"));
             return true;
         }
 
@@ -121,7 +126,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
         String regionId = "rhythm_" + id;
         boolean ok = worldGuard.upsertArenaRegion(sel.world(), regionId, sel.minX(), sel.minZ(), sel.maxX(), sel.maxZ());
         if (!ok) {
-            p.sendMessage("Failed to create WorldGuard region (is WorldGuard configured for this world?).");
+            p.sendMessage(messages.raw("errors.wg_region_failed"));
             return true;
         }
 
@@ -154,7 +159,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
             snapshots.capture(arena, arena.floorY(), arena.floorY() + 60);
         }
 
-        p.sendMessage("Arena created: " + id + " (WG region: " + regionId + ")");
+        p.sendMessage(messages.format("arena.created", java.util.Map.of("arena", id, "region", regionId)));
         return true;
     }
 
@@ -167,7 +172,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
         String id = args[1].toLowerCase();
         ConfigurationSection a = plugin.getConfig().getConfigurationSection("arenas." + id);
         if (a == null) {
-            p.sendMessage("Arena not found in config: " + id);
+            p.sendMessage(messages.format("errors.arena_not_found", java.util.Map.of("arena", id)));
             return true;
         }
 
@@ -178,7 +183,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
         a.set("spawn.pitch", (double) p.getLocation().getPitch());
         plugin.saveConfig();
         arenas.load();
-        p.sendMessage("Spawn updated for arena: " + id);
+        p.sendMessage(messages.format("arena.spawn_updated", java.util.Map.of("arena", id)));
         return true;
     }
 
@@ -191,7 +196,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
         String id = args[1].toLowerCase();
         Arena arena = arenas.get(id).orElse(null);
         if (arena == null) {
-            p.sendMessage("Arena not found: " + id);
+            p.sendMessage(messages.format("errors.arena_not_found", java.util.Map.of("arena", id)));
             return true;
         }
 
@@ -215,13 +220,13 @@ public final class ArenaAdminCommand implements CommandExecutor {
         p.updateInventory();
 
         p.teleport(arena.spawn());
-        p.sendMessage("Joined arena: " + arena.displayName());
+        p.sendMessage(messages.format("arena.joined", java.util.Map.of("name", arena.displayName())));
         return true;
     }
 
     private boolean handleLeave(Player p) {
         if (!inventoryStore.hasSaved(p)) {
-            p.sendMessage("No saved inventory.");
+            p.sendMessage(messages.raw("errors.no_saved_inventory"));
             return true;
         }
 
@@ -229,7 +234,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
         runtime.surrender(p.getUniqueId());
 
         inventoryStore.restore(p);
-        p.sendMessage("Inventory restored.");
+        p.sendMessage(messages.raw("arena.inventory_restored"));
         return true;
     }
 
@@ -242,17 +247,17 @@ public final class ArenaAdminCommand implements CommandExecutor {
         String id = args[1].toLowerCase();
         Arena arena = arenas.get(id).orElse(null);
         if (arena == null) {
-            p.sendMessage("Arena not found: " + id);
+            p.sendMessage(messages.format("errors.arena_not_found", java.util.Map.of("arena", id)));
             return true;
         }
 
         boolean ok = snapshots.restore(arena, arena.floorY(), arena.floorY() + 60);
         if (!ok) {
-            p.sendMessage("No snapshot for arena (create it first or re-create arena).");
+            p.sendMessage(messages.raw("errors.snapshot_missing"));
             return true;
         }
 
-        p.sendMessage("Arena reset: " + id);
+        p.sendMessage(messages.format("arena.reset", java.util.Map.of("arena", id)));
         return true;
     }
 }
