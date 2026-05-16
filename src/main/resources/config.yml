@@ -29,3 +29,10 @@ rhythm:
     - AMETHYST_BLOCK
     - SEA_LANTERN
     - GOLD_BLOCK
+
+  # Difficulty speed multipliers (higher = faster spawns).
+  difficulties:
+    easy: 0.85
+    normal: 1.0
+    hard: 1.15
+    expert: 1.30

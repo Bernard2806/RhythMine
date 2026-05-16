@@ -25,6 +25,17 @@ arena:
   stopped: "{prefix}&aStopped and reset arena: &f{arena}"
   not_running: "{prefix}&eArena not running: &f{arena}"
 
+difficulty:
+  title: "RhythMine Difficulty"
+  choose: "{prefix}&eChoose a difficulty."
+  selected: "{prefix}&aDifficulty selected: &f{difficulty}&a."
+
+gui:
+  easy: "&aEasy"
+  normal: "&eNormal"
+  hard: "&cHard"
+  expert: "&5Expert"
+
 gameplay:
   surrendered_region: "{prefix}&eYou left the arena region. Surrendered."
   break_denied: "{prefix}&cYou can only break rhythm blocks."

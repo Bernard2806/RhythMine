@@ -1,6 +1,7 @@
 package com.rhythmine;
 
 import com.rhythmine.arenas.ArenaManager;
+import com.rhythmine.arenas.gui.DifficultyMenu;
 import com.rhythmine.arenas.gui.ArenaSelectorMenu;
 import com.rhythmine.arenas.snapshot.ArenaSnapshotService;
 import com.rhythmine.arenas.runtime.ArenaRuntimeService;
@@ -26,6 +27,7 @@ public final class RhythMinePlugin extends JavaPlugin {
     private ArenaRuntimeService runtimeService;
     private ScoreService scoreService;
     private Messages messages;
+    private DifficultyMenu difficultyMenu;
 
     @Override
     public void onEnable() {
@@ -76,6 +78,9 @@ public final class RhythMinePlugin extends JavaPlugin {
         Bukkit.getPluginManager().registerEvents(new RhythmGameplayListener(arenaManager, runtimeService, inventoryStore, scoreService, messages), this);
         Bukkit.getPluginManager().registerEvents(new PlayerSafetyListener(inventoryStore), this);
 
+        difficultyMenu = new DifficultyMenu(messages);
+        difficultyMenu.register(this);
+
         var arenaAdminCmd = new ArenaAdminCommand(
                 this,
                 arenaManager,
@@ -83,7 +88,8 @@ public final class RhythMinePlugin extends JavaPlugin {
                 new WorldGuardFacade(),
                 snapshotService,
                 inventoryStore,
-                runtimeService
+                runtimeService,
+                difficultyMenu
         );
         var admin = getCommand("arena");
         if (admin != null) {
@@ -100,6 +106,9 @@ public final class RhythMinePlugin extends JavaPlugin {
     public void onDisable() {
         if (runtimeService != null) {
             runtimeService.stopAll();
+        }
+        if (difficultyMenu != null) {
+            difficultyMenu.shutdown();
         }
         if (scoreService != null) {
             scoreService.save();

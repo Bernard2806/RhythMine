@@ -3,8 +3,10 @@ package com.rhythmine.commands;
 import com.rhythmine.RhythMinePlugin;
 import com.rhythmine.arenas.Arena;
 import com.rhythmine.arenas.ArenaManager;
+import com.rhythmine.arenas.gui.DifficultyMenu;
 import com.rhythmine.arenas.runtime.ArenaRuntimeService;
 import com.rhythmine.arenas.snapshot.ArenaSnapshotService;
+import com.rhythmine.difficulty.Difficulty;
 import com.rhythmine.i18n.Messages;
 import com.rhythmine.inventory.PlayerInventoryStore;
 import com.rhythmine.worldedit.WorldEditFacade;
@@ -29,6 +31,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
     private final PlayerInventoryStore inventoryStore;
     private final ArenaRuntimeService runtime;
     private final Messages messages;
+    private final DifficultyMenu difficultyMenu;
 
     public ArenaAdminCommand(
             RhythMinePlugin plugin,
@@ -37,7 +40,8 @@ public final class ArenaAdminCommand implements CommandExecutor {
             WorldGuardFacade worldGuard,
             ArenaSnapshotService snapshots,
             PlayerInventoryStore inventoryStore,
-            ArenaRuntimeService runtime
+            ArenaRuntimeService runtime,
+            DifficultyMenu difficultyMenu
     ) {
         this.plugin = plugin;
         this.arenas = arenas;
@@ -47,6 +51,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
         this.inventoryStore = inventoryStore;
         this.runtime = runtime;
         this.messages = plugin.messages();
+        this.difficultyMenu = difficultyMenu;
     }
 
     @Override
@@ -85,12 +90,14 @@ public final class ArenaAdminCommand implements CommandExecutor {
         String arenaId = args[1].toLowerCase();
         String songId = args[2];
 
-        boolean ok = runtime.start(arenaId, songId);
-        if (!ok) {
-            p.sendMessage(messages.raw("errors.start_failed"));
-            return true;
-        }
-        p.sendMessage(messages.format("arena.started", java.util.Map.of("song", songId, "arena", arenaId)));
+        difficultyMenu.open(p, (player, difficulty) -> {
+            boolean ok = runtime.start(arenaId, songId, difficulty);
+            if (!ok) {
+                player.sendMessage(messages.raw("errors.start_failed"));
+                return;
+            }
+            player.sendMessage(messages.format("arena.started", java.util.Map.of("song", songId, "arena", arenaId)));
+        });
         return true;
     }
 

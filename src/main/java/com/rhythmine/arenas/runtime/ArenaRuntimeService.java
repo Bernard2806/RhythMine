@@ -1,6 +1,8 @@
 package com.rhythmine.arenas.runtime;
 
 import com.rhythmine.RhythMinePlugin;
+import com.rhythmine.difficulty.Difficulty;
+import com.rhythmine.difficulty.DifficultyService;
 import com.rhythmine.arenas.Arena;
 import com.rhythmine.arenas.ArenaManager;
 import com.rhythmine.arenas.snapshot.ArenaSnapshotService;
@@ -35,6 +37,7 @@ public final class ArenaRuntimeService {
     private final WorldGuardQuery wgQuery;
     private final ScoreService scores;
     private final List<Material> spawnPalette;
+    private final DifficultyService difficultyService;
 
     private final Map<String, RunningArena> runningByArenaId = new HashMap<>();
     private final Map<String, Set<Long>> breakableBlocksByArenaId = new HashMap<>();
@@ -49,6 +52,7 @@ public final class ArenaRuntimeService {
         this.scores = scores;
 
         this.spawnPalette = readPalette(plugin);
+        this.difficultyService = new DifficultyService(plugin);
     }
 
     public Optional<RunningArena> running(String arenaId) {
@@ -66,6 +70,10 @@ public final class ArenaRuntimeService {
     }
 
     public boolean start(String arenaId, String songId) {
+        return start(arenaId, songId, Difficulty.NORMAL);
+    }
+
+    public boolean start(String arenaId, String songId, Difficulty difficulty) {
         if (runningByArenaId.containsKey(arenaId)) return false;
 
         Arena arena = arenas.get(arenaId).orElse(null);
@@ -89,10 +97,12 @@ public final class ArenaRuntimeService {
         breakableBlocksByArenaId.put(arenaId, new HashSet<>());
 
         long startTick = Bukkit.getCurrentTick();
+        double mult = Math.max(0.25, Math.min(4.0, difficultyService.multiplier(difficulty)));
 
         BukkitTask task = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             long nowTick = Bukkit.getCurrentTick();
-            long elapsed = nowTick - startTick;
+            long rawElapsed = nowTick - startTick;
+            long elapsed = (long) Math.floor(rawElapsed * mult);
 
             for (MidiBeatmap.SpawnEvent ev : beatmap.eventsAtTick(elapsed)) {
                 placeRhythmBlock(arenaId, arena, world, ev);

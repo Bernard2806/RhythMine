@@ -67,6 +67,8 @@ Optional:
 /arena start <arenaId> <songId>
 ```
 
+You will be prompted to choose a **difficulty** (GUI). This changes the spawn speed.
+
 - Join as a player (saves inventory, gives a diamond pickaxe):
 
 ```
