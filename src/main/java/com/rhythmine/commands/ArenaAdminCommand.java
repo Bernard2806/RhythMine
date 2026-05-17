@@ -90,6 +90,13 @@ public final class ArenaAdminCommand implements CommandExecutor {
         String arenaId = args[1].toLowerCase();
         String songId = args[2];
 
+        // Early validation: MIDI file must exist.
+        java.io.File f = runtime.songsDir().resolve(songId + ".mid").toFile();
+        if (!f.exists()) {
+            p.sendMessage(messages.format("errors.midi_missing", java.util.Map.of("song", songId)));
+            return true;
+        }
+
         difficultyMenu.open(p, (player, difficulty) -> {
             boolean ok = runtime.start(arenaId, songId, difficulty);
             if (!ok) {
@@ -204,6 +211,12 @@ public final class ArenaAdminCommand implements CommandExecutor {
         Arena arena = arenas.get(id).orElse(null);
         if (arena == null) {
             p.sendMessage(messages.format("errors.arena_not_found", java.util.Map.of("arena", id)));
+            return true;
+        }
+
+        // Require a running song to join a match.
+        if (runtime.running(arena.id()).isEmpty()) {
+            p.sendMessage(messages.raw("errors.arena_not_running"));
             return true;
         }
 

@@ -13,6 +13,10 @@ commands:
     description: Opens the arenas selector.
     usage: /arenas
     permission: rhythmine.arenas
+  rythm:
+    description: Opens the rhythm play menu.
+    usage: /rythm
+    permission: rhythmine.arenas
   arena:
     description: Admin arena management.
     usage: /arena <create|setspawn|join|leave|reset|start|stop>

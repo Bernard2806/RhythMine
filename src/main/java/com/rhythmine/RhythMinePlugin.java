@@ -7,12 +7,14 @@ import com.rhythmine.arenas.snapshot.ArenaSnapshotService;
 import com.rhythmine.arenas.runtime.ArenaRuntimeService;
 import com.rhythmine.commands.ArenaAdminCommand;
 import com.rhythmine.commands.ArenasCommand;
+import com.rhythmine.commands.RythmCommand;
 import com.rhythmine.commands.TopCommand;
 import com.rhythmine.inventory.PlayerInventoryStore;
 import com.rhythmine.i18n.Messages;
 import com.rhythmine.listeners.PlayerSafetyListener;
 import com.rhythmine.listeners.RhythmGameplayListener;
 import com.rhythmine.score.ScoreService;
+import com.rhythmine.rythm.gui.RythmArenaMenu;
 import com.rhythmine.worldedit.WorldEditFacade;
 import com.rhythmine.worldguard.WorldGuardFacade;
 import org.bukkit.Bukkit;
@@ -28,6 +30,7 @@ public final class RhythMinePlugin extends JavaPlugin {
     private ScoreService scoreService;
     private Messages messages;
     private DifficultyMenu difficultyMenu;
+    private RythmArenaMenu rythmArenaMenu;
 
     @Override
     public void onEnable() {
@@ -81,6 +84,8 @@ public final class RhythMinePlugin extends JavaPlugin {
         difficultyMenu = new DifficultyMenu(messages);
         difficultyMenu.register(this);
 
+        rythmArenaMenu = new RythmArenaMenu(this, messages, arenaManager, runtimeService, inventoryStore, difficultyMenu);
+
         var arenaAdminCmd = new ArenaAdminCommand(
                 this,
                 arenaManager,
@@ -100,6 +105,11 @@ public final class RhythMinePlugin extends JavaPlugin {
         if (topCmd != null) {
             topCmd.setExecutor(new TopCommand(scoreService, messages));
         }
+
+        var rythmCmd = getCommand("rythm");
+        if (rythmCmd != null) {
+            rythmCmd.setExecutor(new RythmCommand(rythmArenaMenu));
+        }
     }
 
     @Override
@@ -109,6 +119,9 @@ public final class RhythMinePlugin extends JavaPlugin {
         }
         if (difficultyMenu != null) {
             difficultyMenu.shutdown();
+        }
+        if (rythmArenaMenu != null) {
+            rythmArenaMenu.shutdown();
         }
         if (scoreService != null) {
             scoreService.save();

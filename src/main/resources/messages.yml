@@ -13,7 +13,9 @@ errors:
   selection_required: "{prefix}&cYou must make a flat WorldEdit selection (minY == maxY)."
   wg_region_failed: "{prefix}&cFailed to create WorldGuard region (is WorldGuard configured for this world?)."
   start_failed: "{prefix}&cFailed to start. Check arenaId, songId, and that the MIDI exists."
+  midi_missing: "{prefix}&cSong not found: &f{song}&c. Put &f{song}.mid&c in &fplugins/RhythMine/songs/&c."
   snapshot_missing: "{prefix}&cNo snapshot for arena (create it first or re-create arena)."
+  arena_not_running: "{prefix}&eThat arena is not running a song. Use &f/rythm&e to start one."
 
 arena:
   created: "{prefix}&aArena created: &f{arena} &7(WG region: &f{region}&7)"
@@ -35,6 +37,14 @@ gui:
   normal: "&eNormal"
   hard: "&cHard"
   expert: "&5Expert"
+
+rythm:
+  arenas_title: "RhythMine Arenas"
+  songs_title: "RhythMine Songs"
+  no_songs: "{prefix}&eNo songs found. Put .mid files in &fplugins/RhythMine/songs/&e."
+  starting: "{prefix}&aStarting &f{song}&a on &f{arena}&a..."
+  already_running: "{prefix}&eThat arena is already running a song. Joining instead."
+  start_failed: "{prefix}&cCould not start that song right now."
 
 gameplay:
   surrendered_region: "{prefix}&eYou left the arena region. Surrendered."
