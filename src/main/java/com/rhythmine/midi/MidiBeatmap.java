@@ -15,16 +15,22 @@ public final class MidiBeatmap {
 
     public record SpawnEvent(long tick, int lane, int heightOffset) {}
 
-    private final Map<Long, List<SpawnEvent>> eventsByTick;
+    private final Map<Long, List<SpawnEvent>> notesByTick;
+    private final Map<Long, List<SpawnEvent>> beatsByTick;
     private final long totalTicks;
 
-    public MidiBeatmap(Map<Long, List<SpawnEvent>> eventsByTick, long totalTicks) {
-        this.eventsByTick = eventsByTick;
+    public MidiBeatmap(Map<Long, List<SpawnEvent>> notesByTick, Map<Long, List<SpawnEvent>> beatsByTick, long totalTicks) {
+        this.notesByTick = notesByTick;
+        this.beatsByTick = beatsByTick;
         this.totalTicks = totalTicks;
     }
 
-    public List<SpawnEvent> eventsAtTick(long tick) {
-        return eventsByTick.getOrDefault(tick, Collections.emptyList());
+    public List<SpawnEvent> notesAtTick(long tick) {
+        return notesByTick.getOrDefault(tick, Collections.emptyList());
+    }
+
+    public List<SpawnEvent> beatsAtTick(long tick) {
+        return beatsByTick.getOrDefault(tick, Collections.emptyList());
     }
 
     public long totalTicks() {
@@ -32,16 +38,22 @@ public final class MidiBeatmap {
     }
 
     public static final class Builder {
-        private final Map<Long, List<SpawnEvent>> eventsByTick = new HashMap<>();
+        private final Map<Long, List<SpawnEvent>> notesByTick = new HashMap<>();
+        private final Map<Long, List<SpawnEvent>> beatsByTick = new HashMap<>();
         private long maxTick = 0;
 
-        public void add(long tick, int lane, int heightOffset) {
-            eventsByTick.computeIfAbsent(tick, k -> new ArrayList<>()).add(new SpawnEvent(tick, lane, heightOffset));
+        public void addNote(long tick, int lane, int heightOffset) {
+            notesByTick.computeIfAbsent(tick, k -> new ArrayList<>()).add(new SpawnEvent(tick, lane, heightOffset));
+            if (tick > maxTick) maxTick = tick;
+        }
+
+        public void addBeat(long tick, int lane, int heightOffset) {
+            beatsByTick.computeIfAbsent(tick, k -> new ArrayList<>()).add(new SpawnEvent(tick, lane, heightOffset));
             if (tick > maxTick) maxTick = tick;
         }
 
         public MidiBeatmap build() {
-            return new MidiBeatmap(eventsByTick, maxTick);
+            return new MidiBeatmap(notesByTick, beatsByTick, maxTick);
         }
     }
 }

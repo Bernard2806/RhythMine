@@ -155,9 +155,18 @@ public final class ArenaRuntimeService {
 
             // Despawn old blocks to keep the arena clean and the rhythm readable.
             if (cleanupExpired(arenaId, world, nowTick)) {
-                failArena(arenaId);
-                stop(arenaId, true, false);
-                return;
+                // Penalizar al jugador pero NO detener la arena
+                for (ArenaSession s : sessionByPlayer.values()) {
+                    if (s.arenaId().equals(arenaId)) {
+                        s.miss(); // Resetea el combo
+                        Player p = Bukkit.getPlayer(s.playerId());
+                        if (p != null) {
+                            p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 1.0f, 0.5f);
+                            String msg = "§c§l¡Fallo!   §6§lPuntos: §e" + s.score() + "   §c§lCombo: §c" + s.combo();
+                            p.spigot().sendMessage(net.md_5.bungee.api.ChatMessageType.ACTION_BAR, new net.md_5.bungee.api.chat.TextComponent(msg));
+                        }
+                    }
+                }
             }
 
             renderIndicators(arenaId, world, nowTick);
@@ -165,14 +174,14 @@ public final class ArenaRuntimeService {
             var q = queueByArenaId.get(arenaId);
             for (long t = lastElapsed + 1; t <= elapsed; t++) {
                 // Play music for the current tick `t`
-                for (MidiBeatmap.SpawnEvent ev : beatmap.eventsAtTick(t)) {
+                for (MidiBeatmap.SpawnEvent ev : beatmap.notesAtTick(t)) {
                     playMidiNote(world, arena, ev);
                 }
 
                 // Enqueue events that need to spawn NOW for `t + leadInBeatmapTicks`
                 long spawnT = t + leadInBeatmapTicks;
                 if (q != null) {
-                    for (MidiBeatmap.SpawnEvent ev : beatmap.eventsAtTick(spawnT)) {
+                    for (MidiBeatmap.SpawnEvent ev : beatmap.beatsAtTick(spawnT)) {
                         long targetHitTick = startTick + (long) Math.round((spawnT + leadInBeatmapTicks) / mult);
                         q.addLast(new QueuedBlock(ev, targetHitTick));
                     }
@@ -216,17 +225,25 @@ public final class ArenaRuntimeService {
         int depth = (z2 - z1 + 1);
         if (width <= 0 || depth <= 0) return false;
 
-        // Deterministic mapping from lane to position.
-        int lane = Math.floorMod(ev.lane(), width * depth);
-        int dx = lane % width;
-        int dz = lane / width;
+        // Pseudo-random but deterministic mapping from lane to position to avoid adjacent clumping
+        int hash = (ev.lane() * 73856093) ^ (ev.lane() << 16);
+        int startIdx = Math.abs(hash) % (width * depth);
+        
+        int posIdx = startIdx;
+        Block b = null;
+        int dx = 0, dz = 0;
+        for (int i = 0; i < width * depth; i++) {
+            dx = posIdx % width;
+            dz = posIdx / width;
+            b = world.getBlockAt(x1 + dx, arena.floorY() + 1 + ev.heightOffset(), z1 + dz);
+            if (b.getType().isAir()) {
+                break;
+            }
+            posIdx = (posIdx + 1) % (width * depth);
+            b = null;
+        }
 
-        int x = x1 + dx;
-        int z = z1 + Math.floorMod(dz, depth);
-        int y = arena.floorY() + 1 + ev.heightOffset();
-
-        Block b = world.getBlockAt(x, y, z);
-        if (!b.getType().isAir()) return false;
+        if (b == null) return false; // Arena is completely full
 
         Material m = spawnPalette.isEmpty() ? Material.AMETHYST_BLOCK : spawnPalette.get(Math.floorMod(ev.lane(), spawnPalette.size()));
         b.setType(m, false);
@@ -370,24 +387,18 @@ public final class ArenaRuntimeService {
         }
         if (receivers.isEmpty()) return;
 
-        // Find exactly one block to focus on (the one that expires soonest)
-        ActiveBlock targetAb = null;
-        BlockPos targetPos = null;
-        for (var e : map.entrySet()) {
-            ActiveBlock ab = e.getValue();
-            if (targetAb == null || ab.expiryTick() < targetAb.expiryTick()) {
-                targetAb = ab;
-                targetPos = e.getKey();
-            }
+        // Find the minimum expiry tick (the exact beat we need to hit next)
+        long minExpiry = Long.MAX_VALUE;
+        for (ActiveBlock ab : map.values()) {
+            if (ab.expiryTick() < minExpiry) minExpiry = ab.expiryTick();
         }
-        
-        if (targetPos == null) return;
 
         for (var e : map.entrySet()) {
             BlockPos pos = e.getKey();
-            if (!pos.equals(targetPos)) continue; // ONLY render the single target block
-
             ActiveBlock ab = e.getValue();
+            
+            // Only render the blocks that belong to the IMMEDIATE next beat (handles chords perfectly)
+            if (ab.expiryTick() > minExpiry) continue;
 
             long total = Math.max(1, ab.expiryTick() - ab.spawnTick());
             long remaining = Math.max(0, ab.expiryTick() - nowTick);

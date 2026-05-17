@@ -64,8 +64,23 @@ public final class MidiLoader {
                 long mcTick = (long) Math.floor(ms / MINECRAFT_TICK_MS);
 
                 int lane = sm.getData1();
-                out.add(mcTick, lane, 0);
+                out.addNote(mcTick, lane, 0);
             }
+        }
+
+        // Generar pulsos (beats) para el gameplay
+        // Hacemos que aparezca un bloque cada Blanca (Half Note) multiplicando ppq * 2.
+        // Esto reduce a la mitad la velocidad de aparición, haciéndolo jugable en un entorno 3D.
+        long maxMidiTick = seq.getTickLength();
+        long step = ppq * 2;
+        for (long midiTick = 0; midiTick <= maxMidiTick; midiTick += step) {
+            double ms = (midiTick * (tempo / (double) ppq)) / 1000.0;
+            long mcTick = (long) Math.floor(ms / MINECRAFT_TICK_MS);
+
+            long beatNum = midiTick / step;
+            int lane = (int) (beatNum % 24); 
+            
+            out.addBeat(mcTick, lane, 0);
         }
 
         return out.build();
