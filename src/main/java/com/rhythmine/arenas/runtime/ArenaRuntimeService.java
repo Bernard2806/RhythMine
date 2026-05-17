@@ -221,6 +221,12 @@ public final class ArenaRuntimeService {
         int z1 = Math.min(arena.minZ(), arena.maxZ());
         int z2 = Math.max(arena.minZ(), arena.maxZ());
 
+        // Aplicar padding (margen interior) para que los bloques no spawneen en los bordes/paredes.
+        x1 += 1;
+        x2 -= 1;
+        z1 += 1;
+        z2 -= 1;
+
         int width = (x2 - x1 + 1);
         int depth = (z2 - z1 + 1);
         if (width <= 0 || depth <= 0) return false;
