@@ -56,8 +56,9 @@ public final class ArenaRuntimeService {
     private final Map<String, RunningArena> runningByArenaId = new HashMap<>();
     // arenaId -> (pos -> active block data)
     private final Map<String, Map<BlockPos, ActiveBlock>> activeByArenaId = new HashMap<>();
+    private record QueuedBlock(MidiBeatmap.SpawnEvent ev, long targetHitTick) {}
     // arenaId -> queued spawn events waiting to be spawned
-    private final Map<String, java.util.ArrayDeque<MidiBeatmap.SpawnEvent>> queueByArenaId = new HashMap<>();
+    private final Map<String, java.util.ArrayDeque<QueuedBlock>> queueByArenaId = new HashMap<>();
     // arenaId -> difficulty for the running match
     private final Map<String, Difficulty> difficultyByArenaId = new HashMap<>();
     private final Map<UUID, ArenaSession> sessionByPlayer = new HashMap<>();
@@ -142,10 +143,15 @@ public final class ArenaRuntimeService {
         int lookahead = Math.max(1, plugin.getConfig().getInt("rhythm.lookahead", 2));
         int ttlTicks = difficultyService.ttlTicks(difficulty);
 
+        long leadInBeatmapTicks = (long) Math.ceil(ttlTicks * mult);
+        long[] state = new long[] { -leadInBeatmapTicks - 1 }; // state[0] = lastElapsed
+
         BukkitTask task = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             long nowTick = Bukkit.getCurrentTick();
             long rawElapsed = nowTick - startTick;
-            long elapsed = (long) Math.floor(rawElapsed * mult);
+            long elapsed = (long) Math.floor(rawElapsed * mult) - leadInBeatmapTicks;
+            long lastElapsed = state[0];
+            state[0] = elapsed;
 
             // Despawn old blocks to keep the arena clean and the rhythm readable.
             if (cleanupExpired(arenaId, world, nowTick)) {
@@ -156,24 +162,37 @@ public final class ArenaRuntimeService {
 
             renderIndicators(arenaId, world, nowTick);
 
-            // Enqueue events for this tick.
             var q = queueByArenaId.get(arenaId);
-            if (q != null) {
-                for (MidiBeatmap.SpawnEvent ev : beatmap.eventsAtTick(elapsed)) {
-                    // Play the song in real time (do NOT tie it to block spawning).
+            for (long t = lastElapsed + 1; t <= elapsed; t++) {
+                // Play music for the current tick `t`
+                for (MidiBeatmap.SpawnEvent ev : beatmap.eventsAtTick(t)) {
                     playMidiNote(world, arena, ev);
-                    q.addLast(ev);
+                }
+
+                // Enqueue events that need to spawn NOW for `t + leadInBeatmapTicks`
+                long spawnT = t + leadInBeatmapTicks;
+                if (q != null) {
+                    for (MidiBeatmap.SpawnEvent ev : beatmap.eventsAtTick(spawnT)) {
+                        long targetHitTick = startTick + (long) Math.round((spawnT + leadInBeatmapTicks) / mult);
+                        q.addLast(new QueuedBlock(ev, targetHitTick));
+                    }
                 }
             }
 
             // Spawn at most until we have `lookahead` active blocks.
-            spawnFromQueue(arenaId, arena, world, nowTick, ttlTicks, lookahead);
+            spawnFromQueue(arenaId, arena, world);
 
-            // Mark misses (if player didn't hit anything for a while).
+            // Mark misses and update Action Bar
             for (ArenaSession s : sessionByPlayer.values()) {
                 if (!s.arenaId().equals(arenaId)) continue;
-                if (s.lastHitTick() >= 0 && (nowTick - s.lastHitTick()) > 20) {
-                    s.miss();
+                
+                // Update Action Bar HUD (every 10 ticks = 0.5s)
+                if (nowTick % 10 == 0) {
+                    Player p = Bukkit.getPlayer(s.playerId());
+                    if (p != null) {
+                        String msg = "§6§lPuntos: §e" + s.score() + "   §c§lCombo: §c" + s.combo() + "   §a§lMejor: §a" + s.bestCombo();
+                        p.spigot().sendMessage(net.md_5.bungee.api.ChatMessageType.ACTION_BAR, new net.md_5.bungee.api.chat.TextComponent(msg));
+                    }
                 }
             }
 
@@ -351,14 +370,30 @@ public final class ArenaRuntimeService {
         }
         if (receivers.isEmpty()) return;
 
+        // Find exactly one block to focus on (the one that expires soonest)
+        ActiveBlock targetAb = null;
+        BlockPos targetPos = null;
+        for (var e : map.entrySet()) {
+            ActiveBlock ab = e.getValue();
+            if (targetAb == null || ab.expiryTick() < targetAb.expiryTick()) {
+                targetAb = ab;
+                targetPos = e.getKey();
+            }
+        }
+        
+        if (targetPos == null) return;
+
         for (var e : map.entrySet()) {
             BlockPos pos = e.getKey();
+            if (!pos.equals(targetPos)) continue; // ONLY render the single target block
+
             ActiveBlock ab = e.getValue();
+
             long total = Math.max(1, ab.expiryTick() - ab.spawnTick());
             long remaining = Math.max(0, ab.expiryTick() - nowTick);
             double frac = remaining / (double) total;
 
-            double half = 0.2 + (base * frac);
+            double half = 0.55 + (base * frac);
             double y = pos.y() + 0.12;
             double cx = pos.x() + 0.5;
             double cz = pos.z() + 0.5;
@@ -426,28 +461,38 @@ public final class ArenaRuntimeService {
             if (!s.arenaId().equals(arenaId)) continue;
             var p = Bukkit.getPlayer(s.playerId());
             if (p != null) {
-                if (inventoryStore.hasSaved(p)) {
-                    inventoryStore.restore(p);
-                }
                 p.sendMessage(messages.raw("gameplay.failed"));
                 p.playSound(p.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 0.8f, 0.6f);
             }
         }
     }
 
-    private void spawnFromQueue(String arenaId, Arena arena, World world, long nowTick, int ttlTicks, int lookahead) {
+    private void spawnFromQueue(String arenaId, Arena arena, World world) {
         var q = queueByArenaId.get(arenaId);
         if (q == null) return;
         Map<BlockPos, ActiveBlock> active = activeByArenaId.get(arenaId);
         if (active == null) return;
+        
+        int lookahead = Math.max(1, plugin.getConfig().getInt("rhythm.lookahead", 1));
 
-        int remaining = lookahead - active.size();
-        while (remaining > 0) {
-            MidiBeatmap.SpawnEvent ev = q.pollFirst();
-            if (ev == null) break;
-            if (placeRhythmBlock(arenaId, arena, world, ev, nowTick + ttlTicks)) {
-                remaining--;
+        Set<Long> activeTicks = new HashSet<>();
+        for (ActiveBlock ab : active.values()) {
+            activeTicks.add(ab.expiryTick());
+        }
+
+        while (!q.isEmpty()) {
+            QueuedBlock peek = q.peekFirst();
+            if (peek == null) break;
+
+            if (!activeTicks.contains(peek.targetHitTick())) {
+                if (activeTicks.size() >= lookahead) {
+                    break;
+                }
+                activeTicks.add(peek.targetHitTick());
             }
+
+            QueuedBlock qb = q.pollFirst();
+            placeRhythmBlock(arenaId, arena, world, qb.ev(), qb.targetHitTick());
         }
     }
 
@@ -471,6 +516,12 @@ public final class ArenaRuntimeService {
             if (submitScores) {
                 scores.submit(sess.songId(), sess.playerId(), sess.score());
             }
+            Player p = Bukkit.getPlayer(sess.playerId());
+            if (p != null) {
+                if (inventoryStore.hasSaved(p)) inventoryStore.restore(p);
+                p.teleport(sess.startLocation());
+                p.setGameMode(sess.startGameMode());
+            }
             it.remove();
         }
 
@@ -490,10 +541,10 @@ public final class ArenaRuntimeService {
         difficultyByArenaId.clear();
     }
 
-    public boolean ensurePlayerSession(UUID playerId, String arenaId) {
+    public boolean ensurePlayerSession(UUID playerId, String arenaId, Location startLocation, org.bukkit.GameMode startGameMode) {
         RunningArena running = runningByArenaId.get(arenaId);
         if (running == null) return false;
-        sessionByPlayer.putIfAbsent(playerId, new ArenaSession(playerId, arenaId, running.songId()));
+        sessionByPlayer.putIfAbsent(playerId, new ArenaSession(playerId, arenaId, running.songId(), startLocation, startGameMode));
         return true;
     }
 
@@ -518,12 +569,24 @@ public final class ArenaRuntimeService {
         ArenaSession sess = sessionByPlayer.remove(playerId);
         if (sess == null) return;
         scores.submit(sess.songId(), sess.playerId(), sess.score());
+        Player p = Bukkit.getPlayer(playerId);
+        if (p != null) {
+            if (inventoryStore.hasSaved(p)) inventoryStore.restore(p);
+            p.teleport(sess.startLocation());
+            p.setGameMode(sess.startGameMode());
+        }
     }
 
     public void recordHit(UUID playerId) {
         ArenaSession sess = sessionByPlayer.get(playerId);
         if (sess == null) return;
         sess.hit(Bukkit.getCurrentTick());
+        
+        Player p = Bukkit.getPlayer(playerId);
+        if (p != null) {
+            String msg = "§6§lPuntos: §e" + sess.score() + "   §c§lCombo: §c" + sess.combo() + "   §a§lMejor: §a" + sess.bestCombo();
+            p.spigot().sendMessage(net.md_5.bungee.api.ChatMessageType.ACTION_BAR, new net.md_5.bungee.api.chat.TextComponent(msg));
+        }
     }
 
     public Path songsDir() {

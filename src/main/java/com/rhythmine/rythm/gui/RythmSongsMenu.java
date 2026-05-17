@@ -149,7 +149,7 @@ public final class RythmSongsMenu implements Listener {
             return;
         }
 
-        runtime.ensurePlayerSession(p.getUniqueId(), arenaId);
+        runtime.ensurePlayerSession(p.getUniqueId(), arenaId, p.getLocation(), p.getGameMode());
 
         if (!inventoryStore.hasSaved(p)) {
             inventoryStore.save(p);
@@ -167,6 +167,7 @@ public final class RythmSongsMenu implements Listener {
         p.getInventory().addItem(pick);
         p.updateInventory();
 
+        p.setGameMode(org.bukkit.GameMode.ADVENTURE);
         p.teleport(arena.spawn());
         p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.6f, 1.6f);
     }

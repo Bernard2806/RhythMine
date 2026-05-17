@@ -80,7 +80,7 @@ public final class RhythMinePlugin extends JavaPlugin {
 
         var menu = new ArenaSelectorMenu(this, arenaManager);
         var arenasCmd = new ArenasCommand(menu, messages);
-        var cmd = getCommand("arenas");
+        var cmd = getCommand("rmarenas");
         if (cmd != null) {
             cmd.setExecutor(arenasCmd);
         }
@@ -107,22 +107,22 @@ public final class RhythMinePlugin extends JavaPlugin {
                 runtimeService,
                 difficultyMenu
         );
-        var admin = getCommand("arena");
+        var admin = getCommand("rmadmin");
         if (admin != null) {
             admin.setExecutor(arenaAdminCmd);
         }
 
-        var topCmd = getCommand("top");
+        var topCmd = getCommand("rmtop");
         if (topCmd != null) {
             topCmd.setExecutor(new TopCommand(scoreService, messages));
         }
 
-        var rythmCmd = getCommand("rythm");
+        var rythmCmd = getCommand("rmplay");
         if (rythmCmd != null) {
             rythmCmd.setExecutor(new RythmCommand(rythmArenaMenu));
         }
 
-        var soundsCmd = getCommand("sounds");
+        var soundsCmd = getCommand("rmsounds");
         if (soundsCmd != null) {
             soundsCmd.setExecutor(new SoundsCommand(soundsAdminMenu, messages));
         }

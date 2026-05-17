@@ -138,6 +138,13 @@ public final class ArenaAdminCommand implements CommandExecutor {
         String displayName = args.length >= 3 ? String.join(" ", List.of(args).subList(2, args.length)) : id;
 
         var sel = selOpt.get();
+        int width = Math.abs(sel.maxX() - sel.minX()) + 1;
+        int depth = Math.abs(sel.maxZ() - sel.minZ()) + 1;
+        if (width < 3 || depth < 3) {
+            p.sendMessage("§cLa arena debe ser al menos de 3x3 bloques. (Recomendado: 5x5 o 7x3 para un buen gameplay)");
+            return true;
+        }
+
         String regionId = "rhythm_" + id;
         boolean ok = worldGuard.upsertArenaRegion(sel.world(), regionId, sel.minX(), sel.minZ(), sel.maxX(), sel.maxZ());
         if (!ok) {
@@ -222,7 +229,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
         }
 
         // If there's a running song on this arena, start tracking score for this player.
-        runtime.ensurePlayerSession(p.getUniqueId(), arena.id());
+        runtime.ensurePlayerSession(p.getUniqueId(), arena.id(), p.getLocation(), p.getGameMode());
 
         if (!inventoryStore.hasSaved(p)) {
             inventoryStore.save(p);
@@ -240,6 +247,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
         p.getInventory().addItem(pick);
         p.updateInventory();
 
+        p.setGameMode(org.bukkit.GameMode.ADVENTURE);
         p.teleport(arena.spawn());
         p.sendMessage(messages.format("arena.joined", java.util.Map.of("name", arena.displayName())));
         return true;

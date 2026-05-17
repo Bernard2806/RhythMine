@@ -6,15 +6,19 @@ public final class ArenaSession {
     private final UUID playerId;
     private final String arenaId;
     private final String songId;
+    private final org.bukkit.Location startLocation;
+    private final org.bukkit.GameMode startGameMode;
     private int score;
     private int combo;
     private int bestCombo;
     private long lastHitTick = -1;
 
-    public ArenaSession(UUID playerId, String arenaId, String songId) {
+    public ArenaSession(UUID playerId, String arenaId, String songId, org.bukkit.Location startLocation, org.bukkit.GameMode startGameMode) {
         this.playerId = playerId;
         this.arenaId = arenaId;
         this.songId = songId;
+        this.startLocation = startLocation;
+        this.startGameMode = startGameMode;
     }
 
     public UUID playerId() {
@@ -27,6 +31,14 @@ public final class ArenaSession {
 
     public String songId() {
         return songId;
+    }
+
+    public org.bukkit.Location startLocation() {
+        return startLocation;
+    }
+
+    public org.bukkit.GameMode startGameMode() {
+        return startGameMode;
     }
 
     public int score() {

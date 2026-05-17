@@ -19,6 +19,7 @@ import org.bukkit.event.block.BlockDamageEvent;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 
 public final class RhythmGameplayListener implements Listener {
     private final ArenaManager arenas;
@@ -59,6 +60,15 @@ public final class RhythmGameplayListener implements Listener {
         }
     }
 
+    @EventHandler
+    public void onQuit(PlayerQuitEvent e) {
+        // If they quit while playing, clean up their session and restore inventory.
+        // We surrender them so their inventory and location are properly managed when they return.
+        runtime.session(e.getPlayer().getUniqueId()).ifPresent(s -> {
+            runtime.surrender(e.getPlayer().getUniqueId());
+        });
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBreak(BlockBreakEvent e) {
         Player p = e.getPlayer();
@@ -96,16 +106,9 @@ public final class RhythmGameplayListener implements Listener {
             p.getWorld().spawnParticle(Particle.BLOCK, loc, 22, 0.20, 0.20, 0.20, 0.02, e.getBlock().getBlockData());
             p.getWorld().spawnParticle(Particle.FIREWORK, loc, 2, 0.05, 0.05, 0.05, 0.0);
         }
-        p.playSound(loc, Sound.BLOCK_NOTE_BLOCK_PLING, 0.8f, 1.4f);
-
-        // Simple HUD feedback (action bar could be nicer later).
-        runtime.session(p.getUniqueId()).ifPresent(s -> {
-            // Throttle messages: only every ~5 ticks.
-            long t = Bukkit.getCurrentTick();
-            if (t % 5 == 0) {
-                p.sendMessage("Score: " + s.score() + " | Combo: " + s.combo());
-            }
-        });
+        // Sharp percussive sounds fit rhythm games much better than melodic dings
+        p.playSound(loc, Sound.BLOCK_NOTE_BLOCK_HAT, 1.0f, 1.5f);
+        p.playSound(loc, Sound.BLOCK_NOTE_BLOCK_SNARE, 0.5f, 1.8f);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -150,7 +153,8 @@ public final class RhythmGameplayListener implements Listener {
             p.getWorld().spawnParticle(Particle.DUST_PLUME, loc, 18, 0.15, 0.15, 0.15, 0.02);
             p.getWorld().spawnParticle(Particle.FIREWORK, loc, 2, 0.05, 0.05, 0.05, 0.0);
         }
-        p.playSound(loc, Sound.BLOCK_NOTE_BLOCK_PLING, 0.8f, 1.4f);
+        p.playSound(loc, Sound.BLOCK_NOTE_BLOCK_HAT, 1.0f, 1.5f);
+        p.playSound(loc, Sound.BLOCK_NOTE_BLOCK_SNARE, 0.5f, 1.8f);
 
         // Spawn next block immediately if we're doing one-at-a-time/low lookahead.
         // (Actual spawn logic runs each tick, so this is just a "feel" improvement.)
