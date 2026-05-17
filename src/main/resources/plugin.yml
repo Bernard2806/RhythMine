@@ -19,12 +19,16 @@ commands:
     permission: rhythmine.arenas
   arena:
     description: Admin arena management.
-    usage: /arena <create|setspawn|join|leave|reset|start|stop>
+    usage: /arena <create|setspawn|join|leave|reset|restart|start|stop>
     permission: rhythmine.admin
   top:
     description: Shows top scores for a song.
     usage: /top <songId>
     permission: rhythmine.arenas
+  sounds:
+    description: Manage RhythMine songs (MIDI files).
+    usage: /sounds
+    permission: rhythmine.admin
 
 permissions:
   rhythmine.arenas:

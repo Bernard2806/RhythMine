@@ -26,6 +26,7 @@ arena:
   started: "{prefix}&aStarted &f{song}&a on arena &f{arena}&a."
   stopped: "{prefix}&aStopped and reset arena: &f{arena}"
   not_running: "{prefix}&eArena not running: &f{arena}"
+  restarted: "{prefix}&aArena restarted: &f{arena}"
 
 difficulty:
   title: "RhythMine Difficulty"
@@ -46,9 +47,21 @@ rythm:
   already_running: "{prefix}&eThat arena is already running a song. Joining instead."
   start_failed: "{prefix}&cCould not start that song right now."
 
+sounds:
+  title: "RhythMine Sounds"
+  confirm_title: "Confirm Delete"
+  no_songs: "{prefix}&eNo songs found. Put .mid files in &fplugins/RhythMine/songs/&e."
+  toggled_on: "{prefix}&aEnabled: &f{song}"
+  toggled_off: "{prefix}&eDisabled: &f{song}"
+  deleted: "{prefix}&cDeleted: &f{song}"
+  delete_cancelled: "{prefix}&eCancelled."
+  delete_missing: "{prefix}&cSong file not found."
+  hint: "{prefix}&7Left click: toggle | Shift+Right: delete"
+
 gameplay:
   surrendered_region: "{prefix}&eYou left the arena region. Surrendered."
   break_denied: "{prefix}&cYou can only break rhythm blocks."
+  failed: "{prefix}&cYou failed the rhythm."
 
 top:
   usage: "{prefix}&cUsage: /top <songId>"

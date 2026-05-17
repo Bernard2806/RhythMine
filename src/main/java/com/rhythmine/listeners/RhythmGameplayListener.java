@@ -15,7 +15,10 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockDamageEvent;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 
 public final class RhythmGameplayListener implements Listener {
     private final ArenaManager arenas;
@@ -23,13 +26,15 @@ public final class RhythmGameplayListener implements Listener {
     private final PlayerInventoryStore inv;
     private final ScoreService scores;
     private final Messages messages;
+    private final boolean breakParticles;
 
-    public RhythmGameplayListener(ArenaManager arenas, ArenaRuntimeService runtime, PlayerInventoryStore inv, ScoreService scores, Messages messages) {
+    public RhythmGameplayListener(ArenaManager arenas, ArenaRuntimeService runtime, PlayerInventoryStore inv, ScoreService scores, Messages messages, boolean breakParticles) {
         this.arenas = arenas;
         this.runtime = runtime;
         this.inv = inv;
         this.scores = scores;
         this.messages = messages;
+        this.breakParticles = breakParticles;
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -75,6 +80,9 @@ public final class RhythmGameplayListener implements Listener {
             return;
         }
 
+        // Remove from active set so it won't despawn later.
+        runtime.removeBreakable(a.id(), e.getBlock());
+
         // Instant-feel: prevent drops/exp and add synced particles.
         e.setDropItems(false);
         e.setExpToDrop(0);
@@ -83,9 +91,12 @@ public final class RhythmGameplayListener implements Listener {
 
         // Visuals: a "beat pop". We keep it cheap but pretty.
         var loc = e.getBlock().getLocation().add(0.5, 0.5, 0.5);
-        p.getWorld().spawnParticle(Particle.DUST_PLUME, loc, 18, 0.15, 0.15, 0.15, 0.02);
-        p.getWorld().spawnParticle(Particle.BLOCK, loc, 22, 0.20, 0.20, 0.20, 0.02, e.getBlock().getBlockData());
-        p.playSound(loc, Sound.BLOCK_AMETHYST_BLOCK_BREAK, 0.9f, 1.2f);
+        if (breakParticles) {
+            p.getWorld().spawnParticle(Particle.DUST_PLUME, loc, 18, 0.15, 0.15, 0.15, 0.02);
+            p.getWorld().spawnParticle(Particle.BLOCK, loc, 22, 0.20, 0.20, 0.20, 0.02, e.getBlock().getBlockData());
+            p.getWorld().spawnParticle(Particle.FIREWORK, loc, 2, 0.05, 0.05, 0.05, 0.0);
+        }
+        p.playSound(loc, Sound.BLOCK_NOTE_BLOCK_PLING, 0.8f, 1.4f);
 
         // Simple HUD feedback (action bar could be nicer later).
         runtime.session(p.getUniqueId()).ifPresent(s -> {
@@ -95,5 +106,53 @@ public final class RhythmGameplayListener implements Listener {
                 p.sendMessage("Score: " + s.score() + " | Combo: " + s.combo());
             }
         });
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onDamage(BlockDamageEvent e) {
+        // Make break feel instant: if it's a rhythm block, break immediately on damage.
+        Player p = e.getPlayer();
+        var sessOpt = runtime.session(p.getUniqueId());
+        if (sessOpt.isEmpty()) return;
+
+        Arena a = arenas.get(sessOpt.get().arenaId()).orElse(null);
+        if (a == null) return;
+
+        if (!runtime.isBreakable(a.id(), e.getBlock())) return;
+        e.setInstaBreak(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onInteract(PlayerInteractEvent e) {
+        if (e.getAction() != Action.LEFT_CLICK_BLOCK) return;
+        if (e.getClickedBlock() == null) return;
+
+        Player p = e.getPlayer();
+        var sessOpt = runtime.session(p.getUniqueId());
+        if (sessOpt.isEmpty()) return;
+
+        Arena a = arenas.get(sessOpt.get().arenaId()).orElse(null);
+        if (a == null) return;
+
+        if (!runtime.isBreakable(a.id(), e.getClickedBlock())) return;
+
+        // Force instant break on click (more consistent across clients).
+        e.setCancelled(true);
+
+        var b = e.getClickedBlock();
+        runtime.removeBreakable(a.id(), b);
+        b.setType(org.bukkit.Material.AIR, false);
+
+        runtime.recordHit(p.getUniqueId());
+
+        var loc = b.getLocation().add(0.5, 0.5, 0.5);
+        if (breakParticles) {
+            p.getWorld().spawnParticle(Particle.DUST_PLUME, loc, 18, 0.15, 0.15, 0.15, 0.02);
+            p.getWorld().spawnParticle(Particle.FIREWORK, loc, 2, 0.05, 0.05, 0.05, 0.0);
+        }
+        p.playSound(loc, Sound.BLOCK_NOTE_BLOCK_PLING, 0.8f, 1.4f);
+
+        // Spawn next block immediately if we're doing one-at-a-time/low lookahead.
+        // (Actual spawn logic runs each tick, so this is just a "feel" improvement.)
     }
 }

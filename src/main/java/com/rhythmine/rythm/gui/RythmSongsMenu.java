@@ -19,7 +19,6 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
-import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -32,6 +31,7 @@ public final class RythmSongsMenu implements Listener {
     private final ArenaManager arenas;
     private final PlayerInventoryStore inventoryStore;
     private final DifficultyMenu difficultyMenu;
+    private final com.rhythmine.songs.SongCatalog catalog;
 
     private final Map<UUID, String> arenaByViewer = new HashMap<>();
     private final Map<UUID, Map<Integer, String>> songsByViewerSlot = new HashMap<>();
@@ -49,11 +49,18 @@ public final class RythmSongsMenu implements Listener {
         this.arenas = arenas;
         this.inventoryStore = inventoryStore;
         this.difficultyMenu = difficultyMenu;
+        // Reuse the same state file as the admin menu.
+        this.catalog = new com.rhythmine.songs.SongCatalog(runtime.songsDir(), new java.io.File(plugin.getDataFolder(), "songs.yml"));
+        this.catalog.load();
         Bukkit.getPluginManager().registerEvents(this, plugin);
     }
 
     public void open(Player p, String arenaId) {
-        List<String> songs = listSongs();
+        catalog.load();
+        List<String> songs = new ArrayList<>();
+        for (var s : catalog.listEnabled()) {
+            songs.add(s.id());
+        }
         if (songs.isEmpty()) {
             p.closeInventory();
             p.sendMessage(messages.raw("rythm.no_songs"));
@@ -121,18 +128,8 @@ public final class RythmSongsMenu implements Listener {
     }
 
     private List<String> listSongs() {
-        File dir = runtime.songsDir().toFile();
-        File[] files = dir.listFiles((d, name) -> name.toLowerCase().endsWith(".mid"));
-        if (files == null) return List.of();
-
-        List<String> out = new ArrayList<>();
-        for (File f : files) {
-            String name = f.getName();
-            if (name.length() <= 4) continue;
-            out.add(name.substring(0, name.length() - 4));
-        }
-        out.sort(String.CASE_INSENSITIVE_ORDER);
-        return out;
+        // Deprecated: use SongCatalog
+        return List.of();
     }
 
     private void startAndJoin(Player p, String arenaId, String songId, Difficulty difficulty) {

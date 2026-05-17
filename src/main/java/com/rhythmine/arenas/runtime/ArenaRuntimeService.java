@@ -8,13 +8,19 @@ import com.rhythmine.arenas.ArenaManager;
 import com.rhythmine.arenas.snapshot.ArenaSnapshotService;
 import com.rhythmine.midi.MidiBeatmap;
 import com.rhythmine.midi.MidiLoader;
+import com.rhythmine.i18n.Messages;
+import com.rhythmine.inventory.PlayerInventoryStore;
 import com.rhythmine.score.ScoreService;
 import com.rhythmine.worldguard.WorldGuardQuery;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Particle;
+import org.bukkit.Color;
+import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.nio.file.Path;
@@ -28,6 +34,9 @@ import java.util.UUID;
 
 public final class ArenaRuntimeService {
 
+    public record BlockPos(int x, int y, int z) {}
+    private record ActiveBlock(long spawnTick, long expiryTick, int midiNote) {}
+
     public record RunningArena(String arenaId, String songId, BukkitTask task, long startTick, MidiBeatmap beatmap) {}
 
     private final RhythMinePlugin plugin;
@@ -36,23 +45,45 @@ public final class ArenaRuntimeService {
     private final MidiLoader midiLoader;
     private final WorldGuardQuery wgQuery;
     private final ScoreService scores;
+    private final PlayerInventoryStore inventoryStore;
+    private final Messages messages;
     private final List<Material> spawnPalette;
     private final DifficultyService difficultyService;
 
+    private final Sound beatSound;
+    private final float beatVolume;
+
     private final Map<String, RunningArena> runningByArenaId = new HashMap<>();
-    private final Map<String, Set<Long>> breakableBlocksByArenaId = new HashMap<>();
+    // arenaId -> (pos -> active block data)
+    private final Map<String, Map<BlockPos, ActiveBlock>> activeByArenaId = new HashMap<>();
+    // arenaId -> queued spawn events waiting to be spawned
+    private final Map<String, java.util.ArrayDeque<MidiBeatmap.SpawnEvent>> queueByArenaId = new HashMap<>();
+    // arenaId -> difficulty for the running match
+    private final Map<String, Difficulty> difficultyByArenaId = new HashMap<>();
     private final Map<UUID, ArenaSession> sessionByPlayer = new HashMap<>();
 
-    public ArenaRuntimeService(RhythMinePlugin plugin, ArenaManager arenas, ArenaSnapshotService snapshots, ScoreService scores) {
+    public ArenaRuntimeService(
+            RhythMinePlugin plugin,
+            ArenaManager arenas,
+            ArenaSnapshotService snapshots,
+            ScoreService scores,
+            PlayerInventoryStore inventoryStore,
+            Messages messages
+    ) {
         this.plugin = plugin;
         this.arenas = arenas;
         this.snapshots = snapshots;
         this.midiLoader = new MidiLoader(plugin.getDataFolder().toPath().resolve("songs"));
         this.wgQuery = new WorldGuardQuery();
         this.scores = scores;
+        this.inventoryStore = inventoryStore;
+        this.messages = messages;
 
         this.spawnPalette = readPalette(plugin);
         this.difficultyService = new DifficultyService(plugin);
+
+        this.beatSound = readSound(plugin.getConfig().getString("rhythm.sound.beat", "BLOCK_NOTE_BLOCK_HARP"));
+        this.beatVolume = (float) plugin.getConfig().getDouble("rhythm.sound.volume", 0.9);
     }
 
     public Optional<RunningArena> running(String arenaId) {
@@ -64,9 +95,15 @@ public final class ArenaRuntimeService {
     }
 
     public boolean isBreakable(String arenaId, Block b) {
-        Set<Long> set = breakableBlocksByArenaId.get(arenaId);
-        if (set == null) return false;
-        return set.contains(pack(b.getX(), b.getY(), b.getZ()));
+        Map<BlockPos, ActiveBlock> map = activeByArenaId.get(arenaId);
+        if (map == null) return false;
+        return map.containsKey(new BlockPos(b.getX(), b.getY(), b.getZ()));
+    }
+
+    public void removeBreakable(String arenaId, Block b) {
+        Map<BlockPos, ActiveBlock> map = activeByArenaId.get(arenaId);
+        if (map == null) return;
+        map.remove(new BlockPos(b.getX(), b.getY(), b.getZ()));
     }
 
     public boolean start(String arenaId, String songId) {
@@ -94,19 +131,43 @@ public final class ArenaRuntimeService {
         }
 
         // Clear any prior breakable set.
-        breakableBlocksByArenaId.put(arenaId, new HashSet<>());
+        activeByArenaId.put(arenaId, new HashMap<>());
+        queueByArenaId.put(arenaId, new java.util.ArrayDeque<>());
+        difficultyByArenaId.put(arenaId, difficulty);
 
         long startTick = Bukkit.getCurrentTick();
-        double mult = Math.max(0.25, Math.min(4.0, difficultyService.multiplier(difficulty)));
+        double speed = Math.max(0.1, Math.min(4.0, plugin.getConfig().getDouble("rhythm.speed", 1.0)));
+        // Difficulty no longer scales the MIDI timeline; it scales the hit window (TTL).
+        double mult = speed;
+        int lookahead = Math.max(1, plugin.getConfig().getInt("rhythm.lookahead", 2));
+        int ttlTicks = difficultyService.ttlTicks(difficulty);
 
         BukkitTask task = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             long nowTick = Bukkit.getCurrentTick();
             long rawElapsed = nowTick - startTick;
             long elapsed = (long) Math.floor(rawElapsed * mult);
 
-            for (MidiBeatmap.SpawnEvent ev : beatmap.eventsAtTick(elapsed)) {
-                placeRhythmBlock(arenaId, arena, world, ev);
+            // Despawn old blocks to keep the arena clean and the rhythm readable.
+            if (cleanupExpired(arenaId, world, nowTick)) {
+                failArena(arenaId);
+                stop(arenaId, true, false);
+                return;
             }
+
+            renderIndicators(arenaId, world, nowTick);
+
+            // Enqueue events for this tick.
+            var q = queueByArenaId.get(arenaId);
+            if (q != null) {
+                for (MidiBeatmap.SpawnEvent ev : beatmap.eventsAtTick(elapsed)) {
+                    // Play the song in real time (do NOT tie it to block spawning).
+                    playMidiNote(world, arena, ev);
+                    q.addLast(ev);
+                }
+            }
+
+            // Spawn at most until we have `lookahead` active blocks.
+            spawnFromQueue(arenaId, arena, world, nowTick, ttlTicks, lookahead);
 
             // Mark misses (if player didn't hit anything for a while).
             for (ArenaSession s : sessionByPlayer.values()) {
@@ -126,7 +187,7 @@ public final class ArenaRuntimeService {
         return true;
     }
 
-    private void placeRhythmBlock(String arenaId, Arena arena, World world, MidiBeatmap.SpawnEvent ev) {
+    private boolean placeRhythmBlock(String arenaId, Arena arena, World world, MidiBeatmap.SpawnEvent ev, long expiryTick) {
         int x1 = Math.min(arena.minX(), arena.maxX());
         int x2 = Math.max(arena.minX(), arena.maxX());
         int z1 = Math.min(arena.minZ(), arena.maxZ());
@@ -134,7 +195,7 @@ public final class ArenaRuntimeService {
 
         int width = (x2 - x1 + 1);
         int depth = (z2 - z1 + 1);
-        if (width <= 0 || depth <= 0) return;
+        if (width <= 0 || depth <= 0) return false;
 
         // Deterministic mapping from lane to position.
         int lane = Math.floorMod(ev.lane(), width * depth);
@@ -146,11 +207,49 @@ public final class ArenaRuntimeService {
         int y = arena.floorY() + 1 + ev.heightOffset();
 
         Block b = world.getBlockAt(x, y, z);
-        if (!b.getType().isAir()) return;
+        if (!b.getType().isAir()) return false;
 
         Material m = spawnPalette.isEmpty() ? Material.AMETHYST_BLOCK : spawnPalette.get(Math.floorMod(ev.lane(), spawnPalette.size()));
         b.setType(m, false);
-        markBreakable(arenaId, b);
+        markBreakable(arenaId, b, Bukkit.getCurrentTick(), expiryTick, ev.lane());
+
+        // Spawn visuals (separate from MIDI playback).
+        if (plugin.getConfig().getBoolean("rhythm.particles.spawn", true)) {
+            var loc = b.getLocation().add(0.5, 0.5, 0.5);
+            world.spawnParticle(Particle.END_ROD, loc, 8, 0.14, 0.22, 0.14, 0.01);
+        }
+
+        return true;
+    }
+
+    /**
+     * Map MIDI note numbers (0..127) into Minecraft note block indices (0..24).
+     *
+     * We align MIDI C4 (60) to note index 12 (pitch 1.0) and fold by octaves.
+     */
+    private static int noteIndexFromMidi(int midiNote) {
+        int idx = midiNote - 48; // (midi - 60 + 12)
+        while (idx < 0) idx += 12;
+        while (idx > 24) idx -= 12;
+        if (idx < 0) idx = 0;
+        if (idx > 24) idx = 24;
+        return idx;
+    }
+
+    /**
+     * Note block pitch mapping used by the client: 0 -> 0.5, 12 -> 1.0, 24 -> 2.0.
+     */
+    private static float pitchFromNoteIndex(int note) {
+        return (float) Math.pow(2.0, (note - 12) / 12.0);
+    }
+
+    private static Sound readSound(String name) {
+        if (name == null) return Sound.BLOCK_NOTE_BLOCK_HARP;
+        try {
+            return Sound.valueOf(name);
+        } catch (IllegalArgumentException e) {
+            return Sound.BLOCK_NOTE_BLOCK_HARP;
+        }
     }
 
     private static List<Material> readPalette(RhythMinePlugin plugin) {
@@ -171,22 +270,207 @@ public final class ArenaRuntimeService {
         return List.copyOf(out);
     }
 
-    private void markBreakable(String arenaId, Block b) {
-        breakableBlocksByArenaId.computeIfAbsent(arenaId, k -> new HashSet<>()).add(pack(b.getX(), b.getY(), b.getZ()));
+    private void markBreakable(String arenaId, Block b, long spawnTick, long expiryTick, int midiNote) {
+        activeByArenaId.computeIfAbsent(arenaId, k -> new HashMap<>())
+                .put(new BlockPos(b.getX(), b.getY(), b.getZ()), new ActiveBlock(spawnTick, expiryTick, midiNote));
+    }
+
+    /**
+     * @return true if an active block expired (fail condition)
+     */
+    private boolean cleanupExpired(String arenaId, World world, long nowTick) {
+        Map<BlockPos, ActiveBlock> map = activeByArenaId.get(arenaId);
+        if (map == null || map.isEmpty()) return false;
+        boolean expired = false;
+        for (var it = map.entrySet().iterator(); it.hasNext(); ) {
+            var e = it.next();
+            ActiveBlock ab = e.getValue();
+            if (nowTick < ab.expiryTick()) continue;
+            BlockPos pos = e.getKey();
+            Block b = world.getBlockAt(pos.x(), pos.y(), pos.z());
+            if (!b.getType().isAir()) {
+                b.setType(Material.AIR, false);
+            }
+            it.remove();
+            expired = true;
+        }
+        return expired;
+    }
+
+    private void playMidiNote(World world, Arena arena, MidiBeatmap.SpawnEvent ev) {
+        // For now use lane as midi note (as loader does). Later we can load track/channel data.
+        int midiNote = ev.lane();
+        int note = noteIndexFromMidi(midiNote);
+        float pitch = pitchFromNoteIndex(note);
+
+        // Play at arena center to keep it coherent.
+        int cx = (Math.min(arena.minX(), arena.maxX()) + Math.max(arena.minX(), arena.maxX())) / 2;
+        int cz = (Math.min(arena.minZ(), arena.maxZ()) + Math.max(arena.minZ(), arena.maxZ())) / 2;
+        var loc = world.getBlockAt(cx, arena.floorY() + 2, cz).getLocation().add(0.5, 0.5, 0.5);
+
+        world.playSound(loc, beatSound, beatVolume, pitch);
+
+        if (plugin.getConfig().getBoolean("rhythm.particles.spawn", true)) {
+            world.spawnParticle(Particle.NOTE, loc, 1, note / 24.0, 0.0, 0.0, 1.0);
+        }
+    }
+
+    private void renderIndicators(String arenaId, World world, long nowTick) {
+        if (!plugin.getConfig().getBoolean("rhythm.indicator.enabled", true)) return;
+
+        int interval = Math.max(1, plugin.getConfig().getInt("rhythm.indicator.interval_ticks", 1));
+        if ((nowTick % interval) != 0) return;
+
+        Map<BlockPos, ActiveBlock> map = activeByArenaId.get(arenaId);
+        if (map == null || map.isEmpty()) return;
+
+        double base = plugin.getConfig().getDouble("rhythm.indicator.size", 1.8);
+        int steps = Math.max(4, plugin.getConfig().getInt("rhythm.indicator.steps", 16));
+        int thickness = Math.max(1, plugin.getConfig().getInt("rhythm.indicator.thickness", 1));
+
+        String mode = String.valueOf(plugin.getConfig().getString("rhythm.indicator.particle", "DUST")).trim().toUpperCase();
+        boolean useBlock = mode.equals("BLOCK");
+        Particle particle = useBlock ? Particle.BLOCK : Particle.DUST;
+        Object particleData = null;
+        if (useBlock) {
+            Material mat = Material.matchMaterial(String.valueOf(plugin.getConfig().getString("rhythm.indicator.block", "GLASS")).trim().toUpperCase());
+            if (mat == null) mat = Material.GLASS;
+            particleData = mat.createBlockData();
+        } else {
+            String hex = plugin.getConfig().getString("rhythm.indicator.color", "#A78BFA");
+            Color c = parseHexColor(hex, Color.fromRGB(167, 139, 250));
+            particleData = new Particle.DustOptions(c, 1.25f);
+        }
+
+        // Only render for players that are in/near the arena region to keep perf reasonable.
+        var receivers = new java.util.ArrayList<Player>();
+        for (Player p : world.getPlayers()) {
+            if (wgQuery.isInRegion(p.getLocation(), "rhythm_" + arenaId)) {
+                receivers.add(p);
+            }
+        }
+        if (receivers.isEmpty()) return;
+
+        for (var e : map.entrySet()) {
+            BlockPos pos = e.getKey();
+            ActiveBlock ab = e.getValue();
+            long total = Math.max(1, ab.expiryTick() - ab.spawnTick());
+            long remaining = Math.max(0, ab.expiryTick() - nowTick);
+            double frac = remaining / (double) total;
+
+            double half = 0.2 + (base * frac);
+            double y = pos.y() + 0.12;
+            double cx = pos.x() + 0.5;
+            double cz = pos.z() + 0.5;
+
+            // Square perimeter points.
+            for (int i = 0; i <= steps; i++) {
+                double t = i / (double) steps;
+                double x = cx - half + (2 * half * t);
+                double z = cz - half + (2 * half * t);
+
+                // Top and bottom edges (vary x)
+                spawnIndicator(receivers, particle, particleData, x, y, cz - half, thickness);
+                spawnIndicator(receivers, particle, particleData, x, y, cz + half, thickness);
+                // Left and right edges (vary z)
+                spawnIndicator(receivers, particle, particleData, cx - half, y, z, thickness);
+                spawnIndicator(receivers, particle, particleData, cx + half, y, z, thickness);
+            }
+
+            // Tiny sparkle as urgency increases.
+            if (frac < 0.33) {
+                double rate = (0.33 - frac) / 0.33;
+                int count = (int) Math.ceil(1 + 5 * rate);
+                for (int i = 0; i < count; i++) {
+                    double ox = (Math.random() - 0.5) * 0.6;
+                    double oz = (Math.random() - 0.5) * 0.6;
+                    for (Player p : receivers) {
+                        p.spawnParticle(Particle.END_ROD, cx + ox, y + 0.10, cz + oz, 1, 0, 0, 0, 0.0);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void spawnIndicator(java.util.List<Player> receivers, Particle particle, Object data, double x, double y, double z, int thickness) {
+        for (Player p : receivers) {
+            if (data == null) {
+                p.spawnParticle(particle, x, y, z, thickness, 0, 0, 0, 0.0);
+            } else {
+                p.spawnParticle(particle, x, y, z, thickness, 0, 0, 0, 0.0, data);
+            }
+        }
+    }
+
+    private static Color parseHexColor(String hex, Color fallback) {
+        if (hex == null) return fallback;
+        String s = hex.trim();
+        if (s.startsWith("#")) s = s.substring(1);
+        if (s.length() != 6) return fallback;
+        try {
+            int rgb = Integer.parseInt(s, 16);
+            int r = (rgb >> 16) & 0xFF;
+            int g = (rgb >> 8) & 0xFF;
+            int b = rgb & 0xFF;
+            return Color.fromRGB(r, g, b);
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private void failArena(String arenaId) {
+        // Restore inventories of players in this arena and message.
+        for (var it = sessionByPlayer.entrySet().iterator(); it.hasNext(); ) {
+            var e = it.next();
+            ArenaSession s = e.getValue();
+            if (!s.arenaId().equals(arenaId)) continue;
+            var p = Bukkit.getPlayer(s.playerId());
+            if (p != null) {
+                if (inventoryStore.hasSaved(p)) {
+                    inventoryStore.restore(p);
+                }
+                p.sendMessage(messages.raw("gameplay.failed"));
+                p.playSound(p.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 0.8f, 0.6f);
+            }
+        }
+    }
+
+    private void spawnFromQueue(String arenaId, Arena arena, World world, long nowTick, int ttlTicks, int lookahead) {
+        var q = queueByArenaId.get(arenaId);
+        if (q == null) return;
+        Map<BlockPos, ActiveBlock> active = activeByArenaId.get(arenaId);
+        if (active == null) return;
+
+        int remaining = lookahead - active.size();
+        while (remaining > 0) {
+            MidiBeatmap.SpawnEvent ev = q.pollFirst();
+            if (ev == null) break;
+            if (placeRhythmBlock(arenaId, arena, world, ev, nowTick + ttlTicks)) {
+                remaining--;
+            }
+        }
     }
 
     public boolean stop(String arenaId, boolean reset) {
+        return stop(arenaId, reset, true);
+    }
+
+    private boolean stop(String arenaId, boolean reset, boolean submitScores) {
         RunningArena s = runningByArenaId.remove(arenaId);
         if (s == null) return false;
         s.task().cancel();
-        breakableBlocksByArenaId.remove(arenaId);
+        activeByArenaId.remove(arenaId);
+        queueByArenaId.remove(arenaId);
+        difficultyByArenaId.remove(arenaId);
 
-        // Finalize sessions in that arena (submit to top).
+        // Finalize sessions in that arena.
         for (var it = sessionByPlayer.entrySet().iterator(); it.hasNext(); ) {
             var e = it.next();
             ArenaSession sess = e.getValue();
             if (!sess.arenaId().equals(arenaId)) continue;
-            scores.submit(sess.songId(), sess.playerId(), sess.score());
+            if (submitScores) {
+                scores.submit(sess.songId(), sess.playerId(), sess.score());
+            }
             it.remove();
         }
 
@@ -201,7 +485,9 @@ public final class ArenaRuntimeService {
             stop(arenaId, false);
         }
         runningByArenaId.clear();
-        breakableBlocksByArenaId.clear();
+        activeByArenaId.clear();
+        queueByArenaId.clear();
+        difficultyByArenaId.clear();
     }
 
     public boolean ensurePlayerSession(UUID playerId, String arenaId) {
@@ -209,6 +495,19 @@ public final class ArenaRuntimeService {
         if (running == null) return false;
         sessionByPlayer.putIfAbsent(playerId, new ArenaSession(playerId, arenaId, running.songId()));
         return true;
+    }
+
+    public void clearArenaState(String arenaId) {
+        activeByArenaId.remove(arenaId);
+        queueByArenaId.remove(arenaId);
+        difficultyByArenaId.remove(arenaId);
+        // Remove sessions bound to this arena.
+        for (var it = sessionByPlayer.entrySet().iterator(); it.hasNext(); ) {
+            var e = it.next();
+            if (e.getValue().arenaId().equals(arenaId)) {
+                it.remove();
+            }
+        }
     }
 
     public boolean isInArenaRegion(Location loc, Arena arena) {
@@ -229,12 +528,5 @@ public final class ArenaRuntimeService {
 
     public Path songsDir() {
         return midiLoader.songsDir();
-    }
-
-    private static long pack(int x, int y, int z) {
-        long lx = ((long) x & 0x1FFFFF);
-        long ly = ((long) y & 0x3FFFFF);
-        long lz = ((long) z & 0x1FFFFF);
-        return (lx << 43) | (ly << 21) | lz;
     }
 }

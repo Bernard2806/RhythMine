@@ -32,7 +32,44 @@ rhythm:
 
   # Difficulty speed multipliers (higher = faster spawns).
   difficulties:
-    easy: 0.85
+    # Kept for backwards compatibility (MVP no longer scales MIDI timeline by difficulty).
+    easy: 1.0
     normal: 1.0
-    hard: 1.15
-    expert: 1.30
+    hard: 1.0
+    expert: 1.0
+
+  # Global speed multiplier applied on top of difficulty.
+  speed: 0.85
+
+  # Time window (ticks) to break the current block before it counts as a miss.
+  ttl_ticks:
+    easy: 50
+    normal: 35
+    hard: 25
+    expert: 18
+
+  sound:
+    # Note block sound to use for beats.
+    # See Spigot Sound enum names, e.g. BLOCK_NOTE_BLOCK_HARP, BLOCK_NOTE_BLOCK_PLING, ...
+    beat: "BLOCK_NOTE_BLOCK_HARP"
+    volume: 0.9
+
+  particles:
+    spawn: true
+    break: true
+
+  indicator:
+    enabled: true
+    # Visual timer around the active block.
+    # Rendered as a shrinking square using particles.
+    particle: "DUST" # DUST or BLOCK
+    block: "GLASS"   # used when particle=BLOCK
+    color: "#A78BFA" # used when particle=DUST
+    size: 1.8         # bigger = larger square
+    steps: 16         # points per edge
+    thickness: 1      # particles per point
+    interval_ticks: 1 # render every N ticks
+
+  # How many upcoming blocks can exist at once.
+  # 1 = one-at-a-time (recommended). 2 = allow one "ahead".
+  lookahead: 2

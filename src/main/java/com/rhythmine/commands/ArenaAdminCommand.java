@@ -72,6 +72,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
             case "join" -> handleJoin(p, args);
             case "leave" -> handleLeave(p);
             case "reset" -> handleReset(p, args);
+            case "restart" -> handleRestart(p, args);
             case "start" -> handleStart(p, args);
             case "stop" -> handleStop(p, args);
             default -> {
@@ -271,6 +272,9 @@ public final class ArenaAdminCommand implements CommandExecutor {
             return true;
         }
 
+        // Ensure arena runtime state is cleared.
+        runtime.clearArenaState(id);
+
         boolean ok = snapshots.restore(arena, arena.floorY(), arena.floorY() + 60);
         if (!ok) {
             p.sendMessage(messages.raw("errors.snapshot_missing"));
@@ -278,6 +282,37 @@ public final class ArenaAdminCommand implements CommandExecutor {
         }
 
         p.sendMessage(messages.format("arena.reset", java.util.Map.of("arena", id)));
+        return true;
+    }
+
+    private boolean handleRestart(Player p, String[] args) {
+        if (args.length < 2) {
+            p.sendMessage("Usage: /arena restart <id>");
+            return true;
+        }
+        String id = args[1].toLowerCase();
+        Arena arena = arenas.get(id).orElse(null);
+        if (arena == null) {
+            p.sendMessage(messages.format("errors.arena_not_found", java.util.Map.of("arena", id)));
+            return true;
+        }
+
+        // Stop runtime and reset blocks.
+        runtime.stop(id, true);
+
+        // Kick any players currently in a session for this arena.
+        for (org.bukkit.entity.Player online : org.bukkit.Bukkit.getOnlinePlayers()) {
+            var sess = runtime.session(online.getUniqueId());
+            if (sess.isEmpty()) continue;
+            if (!sess.get().arenaId().equals(id)) continue;
+            runtime.surrender(online.getUniqueId());
+            if (inventoryStore.hasSaved(online)) {
+                inventoryStore.restore(online);
+            }
+            online.sendMessage(messages.format("arena.restarted", java.util.Map.of("arena", id)));
+        }
+
+        p.sendMessage(messages.format("arena.restarted", java.util.Map.of("arena", id)));
         return true;
     }
 }

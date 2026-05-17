@@ -8,6 +8,7 @@ import com.rhythmine.arenas.runtime.ArenaRuntimeService;
 import com.rhythmine.commands.ArenaAdminCommand;
 import com.rhythmine.commands.ArenasCommand;
 import com.rhythmine.commands.RythmCommand;
+import com.rhythmine.commands.SoundsCommand;
 import com.rhythmine.commands.TopCommand;
 import com.rhythmine.inventory.PlayerInventoryStore;
 import com.rhythmine.i18n.Messages;
@@ -15,6 +16,8 @@ import com.rhythmine.listeners.PlayerSafetyListener;
 import com.rhythmine.listeners.RhythmGameplayListener;
 import com.rhythmine.score.ScoreService;
 import com.rhythmine.rythm.gui.RythmArenaMenu;
+import com.rhythmine.songs.SongCatalog;
+import com.rhythmine.songs.gui.SoundsAdminMenu;
 import com.rhythmine.worldedit.WorldEditFacade;
 import com.rhythmine.worldguard.WorldGuardFacade;
 import org.bukkit.Bukkit;
@@ -31,6 +34,8 @@ public final class RhythMinePlugin extends JavaPlugin {
     private Messages messages;
     private DifficultyMenu difficultyMenu;
     private RythmArenaMenu rythmArenaMenu;
+    private SongCatalog songCatalog;
+    private SoundsAdminMenu soundsAdminMenu;
 
     @Override
     public void onEnable() {
@@ -59,7 +64,7 @@ public final class RhythMinePlugin extends JavaPlugin {
         inventoryStore = new PlayerInventoryStore();
         scoreService = new ScoreService(new java.io.File(getDataFolder(), "scores.yml"));
         scoreService.load();
-        runtimeService = new ArenaRuntimeService(this, arenaManager, snapshotService, scoreService);
+        runtimeService = new ArenaRuntimeService(this, arenaManager, snapshotService, scoreService, inventoryStore, messages);
 
         // Data folders
         if (!getDataFolder().exists() && !getDataFolder().mkdirs()) {
@@ -70,6 +75,9 @@ public final class RhythMinePlugin extends JavaPlugin {
             getLogger().warning("Failed to create songs folder: " + songs);
         }
 
+        songCatalog = new SongCatalog(getDataFolder().toPath().resolve("songs"), new java.io.File(getDataFolder(), "songs.yml"));
+        songCatalog.load();
+
         var menu = new ArenaSelectorMenu(this, arenaManager);
         var arenasCmd = new ArenasCommand(menu, messages);
         var cmd = getCommand("arenas");
@@ -78,13 +86,16 @@ public final class RhythMinePlugin extends JavaPlugin {
         }
 
         // Listeners
-        Bukkit.getPluginManager().registerEvents(new RhythmGameplayListener(arenaManager, runtimeService, inventoryStore, scoreService, messages), this);
+        boolean breakParticles = getConfig().getBoolean("rhythm.particles.break", true);
+        Bukkit.getPluginManager().registerEvents(new RhythmGameplayListener(arenaManager, runtimeService, inventoryStore, scoreService, messages, breakParticles), this);
         Bukkit.getPluginManager().registerEvents(new PlayerSafetyListener(inventoryStore), this);
 
         difficultyMenu = new DifficultyMenu(messages);
         difficultyMenu.register(this);
 
         rythmArenaMenu = new RythmArenaMenu(this, messages, arenaManager, runtimeService, inventoryStore, difficultyMenu);
+
+        soundsAdminMenu = new SoundsAdminMenu(this, messages, songCatalog);
 
         var arenaAdminCmd = new ArenaAdminCommand(
                 this,
@@ -110,6 +121,11 @@ public final class RhythMinePlugin extends JavaPlugin {
         if (rythmCmd != null) {
             rythmCmd.setExecutor(new RythmCommand(rythmArenaMenu));
         }
+
+        var soundsCmd = getCommand("sounds");
+        if (soundsCmd != null) {
+            soundsCmd.setExecutor(new SoundsCommand(soundsAdminMenu, messages));
+        }
     }
 
     @Override
@@ -122,6 +138,12 @@ public final class RhythMinePlugin extends JavaPlugin {
         }
         if (rythmArenaMenu != null) {
             rythmArenaMenu.shutdown();
+        }
+        if (soundsAdminMenu != null) {
+            soundsAdminMenu.shutdown();
+        }
+        if (songCatalog != null) {
+            songCatalog.save();
         }
         if (scoreService != null) {
             scoreService.save();
