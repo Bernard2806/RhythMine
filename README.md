@@ -80,7 +80,7 @@ Tip: start with simple drum MIDIs (single track) while prototyping.
 2. Run:
 
 ```
-/arena create <id> [displayName...]
+/rmadmin create <id> [displayName...]
 ```
 
 This will:
@@ -92,7 +92,7 @@ This will:
 Optional:
 
 ```
-/arena setspawn <id>
+/rmadmin setspawn <id>
 ```
 
 ## Gameplay (MVP)
@@ -100,7 +100,7 @@ Optional:
 - Start spawning blocks from a MIDI:
 
 ```
-/arena start <arenaId> <songId>
+/rmadmin start <arenaId> <songId>
 ```
 
 You will be prompted to choose a **difficulty** (GUI). This changes the spawn speed.
@@ -108,7 +108,7 @@ You will be prompted to choose a **difficulty** (GUI). This changes the spawn sp
 - Join as a player (saves inventory, gives a diamond pickaxe):
 
 ```
-/arena join <arenaId>
+/rmadmin join <arenaId>
 ```
 
 - Leaving the WorldGuard region counts as **surrender**.
@@ -127,13 +127,13 @@ The engine maps MIDI lanes to the palette deterministically (`lane % paletteSize
 Stop and reset:
 
 ```
-/arena stop <arenaId>
+/rmadmin stop <arenaId>
 ```
 
 ## Top Scores
 
 ```
-/top <songId>
+/rmtop <songId>
 ```
 
 Scores are stored in `plugins/RhythMine/scores.yml`.
@@ -142,17 +142,19 @@ Scores are stored in `plugins/RhythMine/scores.yml`.
 
 Player:
 
-- `/arenas` opens the arena selector
-- `/top <songId>` shows Top 10
+- `/rmarenas` opens the arena selector
+- `/rmplay` opens the rhythm play menu
+- `/rmtop <songId>` shows Top 10 for a song
 
 Admin:
 
-- `/arena create <id> [displayName...]` create arena from a flat WorldEdit selection
-- `/arena setspawn <id>` set arena spawn to your current location
-- `/arena start <arenaId> <songId>` open difficulty GUI and start the MIDI spawner
-- `/arena stop <arenaId>` stop and reset
-- `/arena join <arenaId>` saves inventory, gives a diamond pickaxe, teleports to arena
-- `/arena leave` restores inventory (also submits score as surrender)
+- `/rmadmin create <id> [displayName...]` create arena from a flat WorldEdit selection
+- `/rmadmin setspawn <id>` set arena spawn to your current location
+- `/rmadmin start <arenaId> <songId>` open difficulty GUI and start the MIDI spawner
+- `/rmadmin stop <arenaId>` stop and reset
+- `/rmadmin join <arenaId>` saves inventory, gives a diamond pickaxe, teleports to arena
+- `/rmadmin leave` restores inventory (also submits score as surrender)
+- `/rmsounds` opens the Sounds management GUI
 
 ## Roadmap (Next)
 

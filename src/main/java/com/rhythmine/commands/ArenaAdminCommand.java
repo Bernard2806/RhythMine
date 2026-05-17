@@ -62,7 +62,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
         }
 
         if (args.length == 0) {
-            p.sendMessage("Usage: /arena <create|setspawn|join|leave|reset>");
+            p.sendMessage("Usage: /rmadmin <create|setspawn|join|leave|reset>");
             return true;
         }
 
@@ -84,7 +84,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
 
     private boolean handleStart(Player p, String[] args) {
         if (args.length < 3) {
-            p.sendMessage("Usage: /arena start <arenaId> <songId>");
+            p.sendMessage("Usage: /rmadmin start <arenaId> <songId>");
             p.sendMessage("MIDI path: plugins/RhythMine/songs/<songId>.mid");
             return true;
         }
@@ -111,7 +111,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
 
     private boolean handleStop(Player p, String[] args) {
         if (args.length < 2) {
-            p.sendMessage("Usage: /arena stop <arenaId>");
+            p.sendMessage("Usage: /rmadmin stop <arenaId>");
             return true;
         }
         String arenaId = args[1].toLowerCase();
@@ -124,7 +124,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
 
     private boolean handleCreate(Player p, String[] args) {
         if (args.length < 2) {
-            p.sendMessage("Usage: /arena create <id> [displayName...]");
+            p.sendMessage("Usage: /rmadmin create <id> [displayName...]");
             return true;
         }
 
@@ -187,7 +187,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
 
     private boolean handleSetSpawn(Player p, String[] args) {
         if (args.length < 2) {
-            p.sendMessage("Usage: /arena setspawn <id>");
+            p.sendMessage("Usage: /rmadmin setspawn <id>");
             return true;
         }
 
@@ -211,7 +211,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
 
     private boolean handleJoin(Player p, String[] args) {
         if (args.length < 2) {
-            p.sendMessage("Usage: /arena join <id>");
+            p.sendMessage("Usage: /rmadmin join <id>");
             return true;
         }
 
@@ -269,7 +269,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
 
     private boolean handleReset(Player p, String[] args) {
         if (args.length < 2) {
-            p.sendMessage("Usage: /arena reset <id>");
+            p.sendMessage("Usage: /rmadmin reset <id>");
             return true;
         }
 
@@ -295,7 +295,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
 
     private boolean handleRestart(Player p, String[] args) {
         if (args.length < 2) {
-            p.sendMessage("Usage: /arena restart <id>");
+            p.sendMessage("Usage: /rmadmin restart <id>");
             return true;
         }
         String id = args[1].toLowerCase();
