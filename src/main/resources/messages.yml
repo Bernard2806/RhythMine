@@ -16,6 +16,8 @@ errors:
   midi_missing: "{prefix}&cSong not found: &f{song}&c. Put &f{song}.mid&c in &fplugins/RhythMine/songs/&c."
   snapshot_missing: "{prefix}&cNo snapshot for arena (create it first or re-create arena)."
   arena_not_running: "{prefix}&eThat arena is not running a song. Use &f/rythm&e to start one."
+  cannot_leave: "{prefix}&cNo puedes salir de la arena mientras juegas."
+  arena_in_progress: "{prefix}&c¡Esta arena está en curso! No puedes entrar."
 
 arena:
   created: "{prefix}&aArena created: &f{arena} &7(WG region: &f{region}&7)"

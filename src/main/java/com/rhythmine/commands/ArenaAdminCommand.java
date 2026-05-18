@@ -242,6 +242,8 @@ public final class ArenaAdminCommand implements CommandExecutor {
         ItemMeta meta = pick.getItemMeta();
         if (meta != null) {
             meta.setDisplayName("Rhythm Pick");
+            meta.addAttributeModifier(org.bukkit.attribute.Attribute.GENERIC_ATTACK_SPEED, new org.bukkit.attribute.AttributeModifier(java.util.UUID.randomUUID(), "generic.attackSpeed", 100.0, org.bukkit.attribute.AttributeModifier.Operation.ADD_NUMBER, org.bukkit.inventory.EquipmentSlot.HAND));
+            meta.addItemFlags(org.bukkit.inventory.ItemFlag.HIDE_ATTRIBUTES);
             pick.setItemMeta(meta);
         }
         p.getInventory().addItem(pick);
@@ -281,6 +283,7 @@ public final class ArenaAdminCommand implements CommandExecutor {
         }
 
         // Ensure arena runtime state is cleared.
+        runtime.stop(id, false);
         runtime.clearArenaState(id);
 
         boolean ok = snapshots.restore(arena, arena.floorY(), arena.floorY() + 60);

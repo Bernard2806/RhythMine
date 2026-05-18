@@ -258,7 +258,7 @@ public final class ArenaRuntimeService {
         // Spawn visuals (separate from MIDI playback).
         if (plugin.getConfig().getBoolean("rhythm.particles.spawn", true)) {
             var loc = b.getLocation().add(0.5, 0.5, 0.5);
-            world.spawnParticle(Particle.END_ROD, loc, 8, 0.14, 0.22, 0.14, 0.01);
+            world.spawnParticle(Particle.END_ROD, loc, 3, 0.14, 0.22, 0.14, 0.01);
         }
 
         return true;

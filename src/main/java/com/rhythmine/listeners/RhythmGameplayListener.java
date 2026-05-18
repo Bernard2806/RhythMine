@@ -44,19 +44,42 @@ public final class RhythmGameplayListener implements Listener {
         Location to = e.getTo();
         if (to == null) return;
 
-        // If player has an active session, enforce region containment.
+        // Optimization: Only check region entry/exit if they moved to a new block
+        if (e.getFrom().getBlockX() == to.getBlockX() 
+            && e.getFrom().getBlockY() == to.getBlockY() 
+            && e.getFrom().getBlockZ() == to.getBlockZ()) {
+            return;
+        }
+
         var sessOpt = runtime.session(p.getUniqueId());
-        if (sessOpt.isEmpty()) return;
+        if (sessOpt.isPresent()) {
+            // Player is in a session: prevent them from leaving the region.
+            Arena a = arenas.get(sessOpt.get().arenaId()).orElse(null);
+            if (a == null) return;
 
-        Arena a = arenas.get(sessOpt.get().arenaId()).orElse(null);
-        if (a == null) return;
+            boolean wasIn = runtime.isInArenaRegion(e.getFrom(), a);
+            boolean isIn = runtime.isInArenaRegion(to, a);
 
-        if (!runtime.isInArenaRegion(to, a)) {
-            // Surrender.
-            runtime.surrender(p.getUniqueId());
-            if (inv.hasSaved(p)) inv.restore(p);
-            p.sendMessage(messages.raw("gameplay.surrendered_region"));
-            p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1.0f, 0.8f);
+            if (wasIn && !isIn) {
+                e.setCancelled(true);
+                p.sendMessage(messages.raw("errors.cannot_leave"));
+                p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1.0f, 0.8f);
+            }
+            return;
+        }
+
+        // Player is NOT in a session: prevent entering any running arena.
+        for (Arena a : arenas.list()) {
+            if (runtime.running(a.id()).isPresent()) {
+                boolean wasIn = runtime.isInArenaRegion(e.getFrom(), a);
+                boolean isIn = runtime.isInArenaRegion(to, a);
+                if (!wasIn && isIn) {
+                    e.setCancelled(true);
+                    p.sendMessage(messages.raw("errors.arena_in_progress"));
+                    p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1.0f, 0.8f);
+                    return; // Stop checking
+                }
+            }
         }
     }
 
@@ -102,9 +125,9 @@ public final class RhythmGameplayListener implements Listener {
         // Visuals: a "beat pop". We keep it cheap but pretty.
         var loc = e.getBlock().getLocation().add(0.5, 0.5, 0.5);
         if (breakParticles) {
-            p.getWorld().spawnParticle(Particle.DUST_PLUME, loc, 18, 0.15, 0.15, 0.15, 0.02);
-            p.getWorld().spawnParticle(Particle.BLOCK, loc, 22, 0.20, 0.20, 0.20, 0.02, e.getBlock().getBlockData());
-            p.getWorld().spawnParticle(Particle.FIREWORK, loc, 2, 0.05, 0.05, 0.05, 0.0);
+            p.getWorld().spawnParticle(Particle.DUST_PLUME, loc, 5, 0.15, 0.15, 0.15, 0.02);
+            p.getWorld().spawnParticle(Particle.BLOCK, loc, 8, 0.20, 0.20, 0.20, 0.02, e.getBlock().getBlockData());
+            p.getWorld().spawnParticle(Particle.FIREWORK, loc, 1, 0.05, 0.05, 0.05, 0.0);
         }
         // Sharp percussive sounds fit rhythm games much better than melodic dings
         p.playSound(loc, Sound.BLOCK_NOTE_BLOCK_HAT, 1.0f, 1.5f);
@@ -150,8 +173,8 @@ public final class RhythmGameplayListener implements Listener {
 
         var loc = b.getLocation().add(0.5, 0.5, 0.5);
         if (breakParticles) {
-            p.getWorld().spawnParticle(Particle.DUST_PLUME, loc, 18, 0.15, 0.15, 0.15, 0.02);
-            p.getWorld().spawnParticle(Particle.FIREWORK, loc, 2, 0.05, 0.05, 0.05, 0.0);
+            p.getWorld().spawnParticle(Particle.DUST_PLUME, loc, 5, 0.15, 0.15, 0.15, 0.02);
+            p.getWorld().spawnParticle(Particle.FIREWORK, loc, 1, 0.05, 0.05, 0.05, 0.0);
         }
         p.playSound(loc, Sound.BLOCK_NOTE_BLOCK_HAT, 1.0f, 1.5f);
         p.playSound(loc, Sound.BLOCK_NOTE_BLOCK_SNARE, 0.5f, 1.8f);
