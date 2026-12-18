@@ -61,7 +61,11 @@ public final class ArenaRuntimeService {
     private final Map<String, java.util.ArrayDeque<QueuedBlock>> queueByArenaId = new HashMap<>();
     // arenaId -> difficulty for the running match
     private final Map<String, Difficulty> difficultyByArenaId = new HashMap<>();
+    // arenaId -> last spawned block position (for reachable placement)
+    private final Map<String, BlockPos> lastSpawnPosByArenaId = new HashMap<>();
     private final Map<UUID, ArenaSession> sessionByPlayer = new HashMap<>();
+    // playerId -> tick until which miss feedback stays visible on the action bar
+    private final Map<UUID, Long> missBannerUntilByPlayer = new HashMap<>();
 
     public ArenaRuntimeService(
             RhythMinePlugin plugin,
@@ -123,9 +127,15 @@ public final class ArenaRuntimeService {
         // Ensure we have a snapshot.
         snapshots.capture(arena, arena.floorY(), arena.floorY() + 60);
 
+        int ttlTicks = difficultyService.ttlTicks(difficulty);
+        int minBeatGapTicks = difficultyService.minBeatGapTicks(difficulty);
+        int maxStepDistance = difficultyService.maxStepDistance(difficulty);
+        int maxNotesPerTick = Math.max(1, plugin.getConfig().getInt("rhythm.audio.max_notes_per_tick", MidiLoader.DEFAULT_MAX_NOTES_PER_TICK));
+        int maxDrumsPerTick = Math.max(0, plugin.getConfig().getInt("rhythm.audio.max_drums_per_tick", MidiLoader.DEFAULT_MAX_DRUMS_PER_TICK));
+
         MidiBeatmap beatmap;
         try {
-            beatmap = midiLoader.load(songId);
+            beatmap = midiLoader.load(songId, minBeatGapTicks, maxNotesPerTick, maxDrumsPerTick);
         } catch (Exception e) {
             plugin.getLogger().warning("Failed to load MIDI '" + songId + "': " + e.getMessage());
             return false;
@@ -135,14 +145,12 @@ public final class ArenaRuntimeService {
         activeByArenaId.put(arenaId, new HashMap<>());
         queueByArenaId.put(arenaId, new java.util.ArrayDeque<>());
         difficultyByArenaId.put(arenaId, difficulty);
+        lastSpawnPosByArenaId.remove(arenaId);
 
         long startTick = Bukkit.getCurrentTick();
-        double speed = Math.max(0.1, Math.min(4.0, plugin.getConfig().getDouble("rhythm.speed", 1.0)));
-        // Difficulty no longer scales the MIDI timeline; it scales the hit window (TTL).
+        double speed = Math.max(0.25, Math.min(3.0, plugin.getConfig().getDouble("rhythm.speed", 1.0)));
+        // Difficulty scales hit window (TTL), beat spacing, and reach distance rather than rushing audio tempo.
         double mult = speed;
-        int lookahead = Math.max(1, plugin.getConfig().getInt("rhythm.lookahead", 2));
-        int ttlTicks = difficultyService.ttlTicks(difficulty);
-
         long leadInBeatmapTicks = (long) Math.ceil(ttlTicks * mult);
         long[] state = new long[] { -leadInBeatmapTicks - 1 }; // state[0] = lastElapsed
 
@@ -159,6 +167,7 @@ public final class ArenaRuntimeService {
                 for (ArenaSession s : sessionByPlayer.values()) {
                     if (s.arenaId().equals(arenaId)) {
                         s.miss(); // Resetea el combo
+                        missBannerUntilByPlayer.put(s.playerId(), nowTick + 25);
                         Player p = Bukkit.getPlayer(s.playerId());
                         if (p != null) {
                             p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 1.0f, 0.5f);
@@ -169,7 +178,7 @@ public final class ArenaRuntimeService {
                 }
             }
 
-            renderIndicators(arenaId, world, nowTick);
+            renderIndicators(arenaId, arena, world, nowTick);
 
             var q = queueByArenaId.get(arenaId);
             for (long t = lastElapsed + 1; t <= elapsed; t++) {
@@ -189,14 +198,13 @@ public final class ArenaRuntimeService {
             }
 
             // Spawn at most until we have `lookahead` active blocks.
-            spawnFromQueue(arenaId, arena, world);
+            spawnFromQueue(arenaId, arena, world, nowTick, ttlTicks, maxStepDistance);
 
-            // Mark misses and update Action Bar
-            for (ArenaSession s : sessionByPlayer.values()) {
-                if (!s.arenaId().equals(arenaId)) continue;
-                
-                // Update Action Bar HUD (every 10 ticks = 0.5s)
-                if (nowTick % 10 == 0) {
+            // Update Action Bar HUD (every 10 ticks = 0.5s), unless a miss banner is active
+            if (nowTick % 10 == 0) {
+                for (ArenaSession s : sessionByPlayer.values()) {
+                    if (!s.arenaId().equals(arenaId)) continue;
+                    if (nowTick < missBannerUntilByPlayer.getOrDefault(s.playerId(), 0L)) continue;
                     Player p = Bukkit.getPlayer(s.playerId());
                     if (p != null) {
                         String msg = "§6§lPuntos: §e" + s.score() + "   §c§lCombo: §c" + s.combo() + "   §a§lMejor: §a" + s.bestCombo();
@@ -215,45 +223,83 @@ public final class ArenaRuntimeService {
         return true;
     }
 
-    private boolean placeRhythmBlock(String arenaId, Arena arena, World world, MidiBeatmap.SpawnEvent ev, long expiryTick) {
+    private boolean placeRhythmBlock(String arenaId, Arena arena, World world, MidiBeatmap.SpawnEvent ev, long expiryTick, int maxStepDistance) {
         int x1 = Math.min(arena.minX(), arena.maxX());
         int x2 = Math.max(arena.minX(), arena.maxX());
         int z1 = Math.min(arena.minZ(), arena.maxZ());
         int z2 = Math.max(arena.minZ(), arena.maxZ());
 
         // Aplicar padding (margen interior) para que los bloques no spawneen en los bordes/paredes.
-        x1 += 1;
-        x2 -= 1;
-        z1 += 1;
-        z2 -= 1;
+        if (x2 - x1 >= 2) {
+            x1 += 1;
+            x2 -= 1;
+        }
+        if (z2 - z1 >= 2) {
+            z1 += 1;
+            z2 -= 1;
+        }
 
         int width = (x2 - x1 + 1);
         int depth = (z2 - z1 + 1);
         if (width <= 0 || depth <= 0) return false;
 
-        // Pseudo-random but deterministic mapping from lane to position to avoid adjacent clumping
-        int hash = (ev.lane() * 73856093) ^ (ev.lane() << 16);
-        int startIdx = Math.abs(hash) % (width * depth);
-        
-        int posIdx = startIdx;
+        int anchorX = (x1 + x2) / 2;
+        int anchorZ = (z1 + z2) / 2;
+        BlockPos prev = lastSpawnPosByArenaId.get(arenaId);
+        if (prev != null) {
+            anchorX = Math.max(x1, Math.min(x2, prev.x()));
+            anchorZ = Math.max(z1, Math.min(z2, prev.z()));
+        }
+
+        int rx1 = Math.max(x1, anchorX - maxStepDistance);
+        int rx2 = Math.min(x2, anchorX + maxStepDistance);
+        int rz1 = Math.max(z1, anchorZ - maxStepDistance);
+        int rz2 = Math.min(z2, anchorZ + maxStepDistance);
+
+        int rWidth = (rx2 - rx1 + 1);
+        int rDepth = (rz2 - rz1 + 1);
+        int rArea = rWidth * rDepth;
+
+        // Pseudo-random but deterministic mapping inside the reachable window around the previous block.
+        int hash = (ev.lane() * 73856093) ^ ((int) ev.tick() * 19349663);
+        int startIdx = Math.floorMod(hash, rArea);
+
         Block b = null;
-        int dx = 0, dz = 0;
-        for (int i = 0; i < width * depth; i++) {
-            dx = posIdx % width;
-            dz = posIdx / width;
-            b = world.getBlockAt(x1 + dx, arena.floorY() + 1 + ev.heightOffset(), z1 + dz);
-            if (b.getType().isAir()) {
-                break;
+        int targetY = arena.floorY() + 1 + ev.heightOffset();
+        for (int i = 0; i < rArea; i++) {
+            int posIdx = (startIdx + i) % rArea;
+            int dx = posIdx % rWidth;
+            int dz = posIdx / rWidth;
+            Block candidate = world.getBlockAt(rx1 + dx, targetY, rz1 + dz);
+            if (!candidate.getType().isAir()) continue;
+            // Avoid spawning on the exact same spot as the previous block when alternatives exist.
+            if (rArea > 1 && prev != null && candidate.getX() == prev.x() && candidate.getZ() == prev.z()) {
+                continue;
             }
-            posIdx = (posIdx + 1) % (width * depth);
-            b = null;
+            b = candidate;
+            break;
+        }
+
+        // Fallback: any free block in the reachable window, then full arena.
+        if (b == null) {
+            for (int x = x1; x <= x2 && b == null; x++) {
+                for (int z = z1; z <= z2; z++) {
+                    Block candidate = world.getBlockAt(x, targetY, z);
+                    if (candidate.getType().isAir()) {
+                        b = candidate;
+                        break;
+                    }
+                }
+            }
         }
 
         if (b == null) return false; // Arena is completely full
 
         Material m = spawnPalette.isEmpty() ? Material.AMETHYST_BLOCK : spawnPalette.get(Math.floorMod(ev.lane(), spawnPalette.size()));
         b.setType(m, false);
-        markBreakable(arenaId, b, Bukkit.getCurrentTick(), expiryTick, ev.lane());
+        long nowTick = Bukkit.getCurrentTick();
+        markBreakable(arenaId, b, nowTick, expiryTick, ev.lane());
+        lastSpawnPosByArenaId.put(arenaId, new BlockPos(b.getX(), b.getY(), b.getZ()));
 
         // Spawn visuals (separate from MIDI playback).
         if (plugin.getConfig().getBoolean("rhythm.particles.spawn", true)) {
@@ -340,15 +386,27 @@ public final class ArenaRuntimeService {
     }
 
     private void playMidiNote(World world, Arena arena, MidiBeatmap.SpawnEvent ev) {
-        // For now use lane as midi note (as loader does). Later we can load track/channel data.
         int midiNote = ev.lane();
-        int note = noteIndexFromMidi(midiNote);
-        float pitch = pitchFromNoteIndex(note);
 
         // Play at arena center to keep it coherent.
         int cx = (Math.min(arena.minX(), arena.maxX()) + Math.max(arena.minX(), arena.maxX())) / 2;
         int cz = (Math.min(arena.minZ(), arena.maxZ()) + Math.max(arena.minZ(), arena.maxZ())) / 2;
         var loc = world.getBlockAt(cx, arena.floorY() + 2, cz).getLocation().add(0.5, 0.5, 0.5);
+
+        if (ev.isDrum()) {
+            // Standard General MIDI percussion mapping (channel 10 / index 9)
+            Sound drumSound = switch (midiNote) {
+                case 35, 36 -> Sound.BLOCK_NOTE_BLOCK_BASEDRUM; // Kick drum
+                case 38, 40, 37, 39 -> Sound.BLOCK_NOTE_BLOCK_SNARE; // Snare / rim / clap
+                default -> Sound.BLOCK_NOTE_BLOCK_HAT; // Hi-hats / cymbals / other percussion
+            };
+            float drumPitch = (midiNote == 35 || midiNote == 36) ? 0.9f : (midiNote == 38 || midiNote == 40) ? 1.0f : 1.2f;
+            world.playSound(loc, drumSound, beatVolume * 0.65f, drumPitch);
+            return;
+        }
+
+        int note = noteIndexFromMidi(midiNote);
+        float pitch = pitchFromNoteIndex(note);
 
         world.playSound(loc, beatSound, beatVolume, pitch);
 
@@ -357,7 +415,7 @@ public final class ArenaRuntimeService {
         }
     }
 
-    private void renderIndicators(String arenaId, World world, long nowTick) {
+    private void renderIndicators(String arenaId, Arena arena, World world, long nowTick) {
         if (!plugin.getConfig().getBoolean("rhythm.indicator.enabled", true)) return;
 
         int interval = Math.max(1, plugin.getConfig().getInt("rhythm.indicator.interval_ticks", 1));
@@ -387,7 +445,7 @@ public final class ArenaRuntimeService {
         // Only render for players that are in/near the arena region to keep perf reasonable.
         var receivers = new java.util.ArrayList<Player>();
         for (Player p : world.getPlayers()) {
-            if (wgQuery.isInRegion(p.getLocation(), "rhythm_" + arenaId)) {
+            if (wgQuery.isInRegion(p.getLocation(), arena.worldGuardRegionId())) {
                 receivers.add(p);
             }
         }
@@ -484,13 +542,14 @@ public final class ArenaRuntimeService {
         }
     }
 
-    private void spawnFromQueue(String arenaId, Arena arena, World world) {
+    private void spawnFromQueue(String arenaId, Arena arena, World world, long nowTick, int ttlTicks, int maxStepDistance) {
         var q = queueByArenaId.get(arenaId);
         if (q == null) return;
         Map<BlockPos, ActiveBlock> active = activeByArenaId.get(arenaId);
         if (active == null) return;
-        
+
         int lookahead = Math.max(1, plugin.getConfig().getInt("rhythm.lookahead", 1));
+        long minRemainingTicks = Math.max(14, ttlTicks / 2);
 
         Set<Long> activeTicks = new HashSet<>();
         for (ActiveBlock ab : active.values()) {
@@ -501,6 +560,13 @@ public final class ArenaRuntimeService {
             QueuedBlock peek = q.peekFirst();
             if (peek == null) break;
 
+            // Drop stale beats that already passed their hit window while waiting in the queue
+            // so the player is never punished with impossible instant-miss catch-up blocks.
+            if (nowTick >= peek.targetHitTick()) {
+                q.pollFirst();
+                continue;
+            }
+
             if (!activeTicks.contains(peek.targetHitTick())) {
                 if (activeTicks.size() >= lookahead) {
                     break;
@@ -509,7 +575,8 @@ public final class ArenaRuntimeService {
             }
 
             QueuedBlock qb = q.pollFirst();
-            placeRhythmBlock(arenaId, arena, world, qb.ev(), qb.targetHitTick());
+            long expiryTick = Math.max(qb.targetHitTick(), nowTick + minRemainingTicks);
+            placeRhythmBlock(arenaId, arena, world, qb.ev(), expiryTick, maxStepDistance);
         }
     }
 
@@ -524,12 +591,14 @@ public final class ArenaRuntimeService {
         activeByArenaId.remove(arenaId);
         queueByArenaId.remove(arenaId);
         difficultyByArenaId.remove(arenaId);
+        lastSpawnPosByArenaId.remove(arenaId);
 
         // Finalize sessions in that arena.
         for (var it = sessionByPlayer.entrySet().iterator(); it.hasNext(); ) {
             var e = it.next();
             ArenaSession sess = e.getValue();
             if (!sess.arenaId().equals(arenaId)) continue;
+            missBannerUntilByPlayer.remove(sess.playerId());
             if (submitScores) {
                 scores.submit(sess.songId(), sess.playerId(), sess.score());
             }
@@ -556,6 +625,8 @@ public final class ArenaRuntimeService {
         activeByArenaId.clear();
         queueByArenaId.clear();
         difficultyByArenaId.clear();
+        lastSpawnPosByArenaId.clear();
+        missBannerUntilByPlayer.clear();
     }
 
     public boolean ensurePlayerSession(UUID playerId, String arenaId, Location startLocation, org.bukkit.GameMode startGameMode) {
@@ -569,10 +640,12 @@ public final class ArenaRuntimeService {
         activeByArenaId.remove(arenaId);
         queueByArenaId.remove(arenaId);
         difficultyByArenaId.remove(arenaId);
+        lastSpawnPosByArenaId.remove(arenaId);
         // Remove sessions bound to this arena.
         for (var it = sessionByPlayer.entrySet().iterator(); it.hasNext(); ) {
             var e = it.next();
             if (e.getValue().arenaId().equals(arenaId)) {
+                missBannerUntilByPlayer.remove(e.getKey());
                 it.remove();
             }
         }
@@ -584,6 +657,7 @@ public final class ArenaRuntimeService {
 
     public void surrender(UUID playerId) {
         ArenaSession sess = sessionByPlayer.remove(playerId);
+        missBannerUntilByPlayer.remove(playerId);
         if (sess == null) return;
         scores.submit(sess.songId(), sess.playerId(), sess.score());
         Player p = Bukkit.getPlayer(playerId);
@@ -598,7 +672,8 @@ public final class ArenaRuntimeService {
         ArenaSession sess = sessionByPlayer.get(playerId);
         if (sess == null) return;
         sess.hit(Bukkit.getCurrentTick());
-        
+        missBannerUntilByPlayer.remove(playerId);
+
         Player p = Bukkit.getPlayer(playerId);
         if (p != null) {
             String msg = "§6§lPuntos: §e" + sess.score() + "   §c§lCombo: §c" + sess.combo() + "   §a§lMejor: §a" + sess.bestCombo();

@@ -13,7 +13,11 @@ import java.util.Map;
  */
 public final class MidiBeatmap {
 
-    public record SpawnEvent(long tick, int lane, int heightOffset) {}
+    public record SpawnEvent(long tick, int lane, int heightOffset, boolean isDrum) {
+        public SpawnEvent(long tick, int lane, int heightOffset) {
+            this(tick, lane, heightOffset, false);
+        }
+    }
 
     private final Map<Long, List<SpawnEvent>> notesByTick;
     private final Map<Long, List<SpawnEvent>> beatsByTick;
@@ -43,12 +47,16 @@ public final class MidiBeatmap {
         private long maxTick = 0;
 
         public void addNote(long tick, int lane, int heightOffset) {
-            notesByTick.computeIfAbsent(tick, k -> new ArrayList<>()).add(new SpawnEvent(tick, lane, heightOffset));
+            addNote(tick, lane, heightOffset, false);
+        }
+
+        public void addNote(long tick, int lane, int heightOffset, boolean isDrum) {
+            notesByTick.computeIfAbsent(tick, k -> new ArrayList<>()).add(new SpawnEvent(tick, lane, heightOffset, isDrum));
             if (tick > maxTick) maxTick = tick;
         }
 
         public void addBeat(long tick, int lane, int heightOffset) {
-            beatsByTick.computeIfAbsent(tick, k -> new ArrayList<>()).add(new SpawnEvent(tick, lane, heightOffset));
+            beatsByTick.computeIfAbsent(tick, k -> new ArrayList<>()).add(new SpawnEvent(tick, lane, heightOffset, false));
             if (tick > maxTick) maxTick = tick;
         }
 

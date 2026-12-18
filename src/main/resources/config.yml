@@ -42,15 +42,35 @@ rhythm:
   speed: 1.0
 
   # Time window (ticks) to break the current block before it counts as a miss.
-  # Higher values mean blocks spawn earlier and you have more time to react.
+  # 20 ticks = 1 second. Higher values give more time to react.
   ttl_ticks:
-    easy: 50
+    easy: 60
+    normal: 45
+    hard: 32
+    expert: 24
+
+  # Minimum spacing (in song ticks) between consecutive spawned rhythm blocks.
+  # Prevents fast songs (150–250+ BPM) from spawning faster than a player can move.
+  min_beat_gap_ticks:
+    easy: 55
     normal: 40
-    hard: 25
-    expert: 18
+    hard: 28
+    expert: 20
+
+  # Maximum distance (blocks) from the previous spawned block so every block is reachable.
+  max_step_distance:
+    easy: 3
+    normal: 4
+    hard: 5
+    expert: 6
+
+  audio:
+    # Cap simultaneous notes per tick to avoid overwhelming Minecraft sound channels on dense MIDIs.
+    max_notes_per_tick: 4
+    max_drums_per_tick: 2
 
   sound:
-    # Note block sound to use for beats.
+    # Note block sound to use for melodic beats.
     # See Spigot Sound enum names, e.g. BLOCK_NOTE_BLOCK_HARP, BLOCK_NOTE_BLOCK_PLING, ...
     beat: "BLOCK_NOTE_BLOCK_HARP"
     volume: 0.9

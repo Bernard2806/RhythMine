@@ -23,13 +23,14 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 public final class RythmArenaMenu implements Listener {
     private final Messages messages;
     private final ArenaManager arenas;
     private final RythmSongsMenu songsMenu;
 
-    private final Map<Integer, String> slotToArenaId = new HashMap<>();
+    private final Map<UUID, Map<Integer, String>> slotToArenaByViewer = new HashMap<>();
 
     public RythmArenaMenu(
             org.bukkit.plugin.Plugin plugin,
@@ -54,7 +55,7 @@ public final class RythmArenaMenu implements Listener {
         int size = Math.min(54, Math.max(9, ((list.size() + 8) / 9) * 9));
         Inventory inv = Bukkit.createInventory(player, size, messages.raw("rythm.arenas_title"));
 
-        slotToArenaId.clear();
+        Map<Integer, String> slotMap = new HashMap<>();
         for (int i = 0; i < list.size() && i < size; i++) {
             Arena a = list.get(i);
             ItemStack item = new ItemStack(Material.NOTE_BLOCK);
@@ -68,9 +69,10 @@ public final class RythmArenaMenu implements Listener {
                 item.setItemMeta(meta);
             }
             inv.setItem(i, item);
-            slotToArenaId.put(i, a.id());
+            slotMap.put(i, a.id());
         }
 
+        slotToArenaByViewer.put(player.getUniqueId(), slotMap);
         player.openInventory(inv);
     }
 
@@ -80,7 +82,9 @@ public final class RythmArenaMenu implements Listener {
         if (!e.getView().getTitle().equals(messages.raw("rythm.arenas_title"))) return;
 
         e.setCancelled(true);
-        String arenaId = slotToArenaId.get(e.getRawSlot());
+        Map<Integer, String> slotMap = slotToArenaByViewer.get(p.getUniqueId());
+        if (slotMap == null) return;
+        String arenaId = slotMap.get(e.getRawSlot());
         if (arenaId == null) return;
 
         p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 1.0f, 1.2f);
@@ -89,13 +93,14 @@ public final class RythmArenaMenu implements Listener {
 
     @EventHandler
     public void onClose(InventoryCloseEvent e) {
+        if (!(e.getPlayer() instanceof Player p)) return;
         if (!e.getView().getTitle().equals(messages.raw("rythm.arenas_title"))) return;
-        slotToArenaId.clear();
+        slotToArenaByViewer.remove(p.getUniqueId());
     }
 
     public void shutdown() {
         HandlerList.unregisterAll(this);
-        slotToArenaId.clear();
+        slotToArenaByViewer.clear();
         songsMenu.shutdown();
     }
 }

@@ -256,15 +256,18 @@ public final class ArenaAdminCommand implements CommandExecutor {
     }
 
     private boolean handleLeave(Player p) {
-        if (!inventoryStore.hasSaved(p)) {
+        boolean inSession = runtime.session(p.getUniqueId()).isPresent();
+        if (!inSession && !inventoryStore.hasSaved(p)) {
             p.sendMessage(messages.raw("errors.no_saved_inventory"));
             return true;
         }
 
-        // Leaving manually also surrenders (submits score).
+        // Leaving manually also surrenders (submits score and restores inventory if saved).
         runtime.surrender(p.getUniqueId());
 
-        inventoryStore.restore(p);
+        if (inventoryStore.hasSaved(p)) {
+            inventoryStore.restore(p);
+        }
         p.sendMessage(messages.raw("arena.inventory_restored"));
         return true;
     }
@@ -308,19 +311,22 @@ public final class ArenaAdminCommand implements CommandExecutor {
             return true;
         }
 
-        // Stop runtime and reset blocks.
+        // Collect players currently in a session for this arena before stop() clears sessions.
+        List<Player> toNotify = new java.util.ArrayList<>();
+        for (Player online : org.bukkit.Bukkit.getOnlinePlayers()) {
+            var sess = runtime.session(online.getUniqueId());
+            if (sess.isPresent() && sess.get().arenaId().equals(id)) {
+                toNotify.add(online);
+            }
+        }
+
+        // Stop runtime, restore inventories/locations, and reset blocks.
         runtime.stop(id, true);
 
-        // Kick any players currently in a session for this arena.
-        for (org.bukkit.entity.Player online : org.bukkit.Bukkit.getOnlinePlayers()) {
-            var sess = runtime.session(online.getUniqueId());
-            if (sess.isEmpty()) continue;
-            if (!sess.get().arenaId().equals(id)) continue;
-            runtime.surrender(online.getUniqueId());
-            if (inventoryStore.hasSaved(online)) {
-                inventoryStore.restore(online);
+        for (Player online : toNotify) {
+            if (!online.equals(p)) {
+                online.sendMessage(messages.format("arena.restarted", java.util.Map.of("arena", id)));
             }
-            online.sendMessage(messages.format("arena.restarted", java.util.Map.of("arena", id)));
         }
 
         p.sendMessage(messages.format("arena.restarted", java.util.Map.of("arena", id)));

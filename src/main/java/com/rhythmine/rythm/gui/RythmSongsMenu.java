@@ -162,6 +162,17 @@ public final class RythmSongsMenu implements Listener {
         ItemMeta meta = pick.getItemMeta();
         if (meta != null) {
             meta.setDisplayName("Rhythm Pick");
+            meta.addAttributeModifier(
+                    org.bukkit.attribute.Attribute.GENERIC_ATTACK_SPEED,
+                    new org.bukkit.attribute.AttributeModifier(
+                            java.util.UUID.randomUUID(),
+                            "generic.attackSpeed",
+                            100.0,
+                            org.bukkit.attribute.AttributeModifier.Operation.ADD_NUMBER,
+                            org.bukkit.inventory.EquipmentSlot.HAND
+                    )
+            );
+            meta.addItemFlags(org.bukkit.inventory.ItemFlag.HIDE_ATTRIBUTES);
             pick.setItemMeta(meta);
         }
         p.getInventory().addItem(pick);
